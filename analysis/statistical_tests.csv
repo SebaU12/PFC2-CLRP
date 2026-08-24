@@ -1,0 +1,13 @@
+family,comparison,median_delta_pct,n_pairs,W_stat,Z_stat,p_raw,p_adjusted,significant_005,effect_r,effect_class,direction,low_power
+vs_A0,A1 vs A0,0.000000,4,3.000000,-0.730297,0.232604,1.000000,False,-0.365148,medium,improvement,True
+vs_A0,A2 vs A0,0.000000,24,136.000000,-0.400000,0.344578,1.000000,False,-0.081650,negligible,improvement,False
+vs_A0,A2R vs A0,0.000000,26,178.000000,0.063495,0.525314,1.000000,False,0.012452,negligible,no_improvement,False
+vs_A0,A3C vs A0,0.224793,30,213.000000,-0.401083,0.350016,1.000000,False,-0.073227,negligible,improvement,False
+vs_A0,A3D vs A0,-1.602458,29,167.000000,-1.091972,0.137423,0.824537,False,-0.202774,small,improvement,False
+vs_A0,A3CD vs A0,-0.161279,29,223.000000,0.118928,0.547334,1.000000,False,0.022084,negligible,no_improvement,False
+incremental,A0→A1,0.000000,4,3.000000,-0.730297,0.232604,1.000000,False,-0.365148,medium,improvement,True
+incremental,A1→A2,0.000000,24,135.000000,-0.428571,0.334118,1.000000,False,-0.087482,negligible,improvement,False
+incremental,A2→A2R,0.000000,20,108.000000,0.111998,0.544588,1.000000,False,0.025044,negligible,no_improvement,False
+incremental,A2R→A3C,1.494670,28,270.000000,1.525685,0.936456,1.000000,False,0.288327,small,no_improvement,False
+incremental,A2R→A3D,0.075794,28,231.000000,0.637600,0.738133,1.000000,False,0.120495,small,no_improvement,False
+incremental,A2R→A3CD,0.511492,28,262.000000,1.343514,0.910447,1.000000,False,0.253900,small,no_improvement,False

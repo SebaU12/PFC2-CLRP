@@ -1,0 +1,1197 @@
+\documentclass[11pt,a4paper]{article}
+
+% ─── Paquetes ───
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{multicol}
+
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true, linkcolor=blue!70!black, citecolor=blue!70!black, urlcolor=blue!70!black}
+
+% ─── Entornos ───
+\theoremstyle{definition}
+\newtheorem{definition}{Definición}[section]
+\newtheorem{proposition}{Proposición}[section]
+\newtheorem{remark}{Observación}[section]
+
+\newtcolorbox{criticalbox}[1][]{
+  colback=red!5!white, colframe=red!60!black,
+  fonttitle=\bfseries, title=#1
+}
+\newtcolorbox{designbox}[1][]{
+  colback=blue!5!white, colframe=blue!60!black,
+  fonttitle=\bfseries, title=#1
+}
+\newtcolorbox{literaturebox}[1][]{
+  colback=green!5!white, colframe=green!50!black,
+  fonttitle=\bfseries, title=#1
+}
+
+% ─── Metadata ───
+\title{
+  \textbf{ALNS-SPL: Adaptive Large Neighborhood Search con\\
+  Set Partitioning and Location}\\[0.5em]
+  \large Documento de Diseño Algorítmico y Guía de Implementación\\
+  para el Capacitated Location-Routing Problem
+}
+\author{
+  Sebastián A.\ Lizárraga Calderón \and Johannes A.\ Loayza Huamán\\[0.3em]
+  \small Universidad de Ingeniería y Tecnología --- UTEC\\
+  \small Ciencias de la Computación
+}
+\date{Julio 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+	Este documento consolida el diseño y la evidencia experimental del
+	framework \textbf{ALNS-SPL} (\textit{Adaptive Large Neighborhood Search with
+		Set Partitioning and Location}) para el \textit{Capacitated
+		Location-Routing Problem} (CLRP). La contribución principal es la
+	integración iterativa de un \textit{Master Problem} de \textit{Set
+		Covering/Partitioning} con variables de apertura de depósitos dentro
+	del ciclo del ALNS. El master recombina de forma exacta las rutas del
+	pool y produce duales de cobertura y capacidad; dichos duales se
+	explotan de forma heurística en operadores de destrucción y reparación.
+	La campaña de ablación muestra una conclusión nítida: el mayor valor del
+	framework reside en el \textbf{master iterativo} (variante A2), mientras
+	que el uso heurístico de duales en destroy y repair aporta mejoras
+	marginales, dependientes de la escala de la instancia y del mecanismo de
+	activación. El documento presenta la formulación matemática del master,
+	las variantes algorítmicas evaluadas, las correcciones técnicas
+	identificadas durante la experimentación y la narrativa final de
+	contribución para la tesis.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ══════════════════════════════════════════════════════════════
+\section{Vacío de Investigación y Contribución}
+\label{sec:gap}
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Estado del Arte y Vacío Identificado}
+
+El patrón algorítmico de alimentar un pool de rutas y resolver
+un modelo de \textit{Set Partitioning} (SP) para recombinar
+columnas está validado extensamente en el dominio del VRP.
+Subramanian et al.~\cite{subramanian2013} proponen el ILS-SP,
+donde un solver MIP interactúa con la metaheurística para
+extraer la mejor combinación de rutas de un pool dinámico.
+Cavaliere et al.~\cite{cavaliere2022} escalan el enfoque con
+filtrado por costo reducido. En el dominio del LRP, el survey
+de Cavagnini et al.~\cite{cavagnini2025} documenta un ILS donde
+rutas de alta calidad se almacenan en un pool y se usan en un
+\textbf{único paso de post-procesamiento} que resuelve un SP.
+Por el lado exacto, Ponboon et al.~\cite{ponboon2016} diseñaron
+un \textit{Branch-and-Price} basado en una formulación SP con
+número exponencial de variables de ruta, descomponiendo el
+pricing por instalación candidata.
+
+\begin{designbox}[Vacío identificado]
+	En el CLRP, el \textit{Set Partitioning} aparece exclusivamente
+	como: (a)~\textbf{post-procesamiento} pasivo de una sola pasada,
+	o (b)~\textbf{método exacto} (\textit{Branch-and-Price}),
+	intratable a gran escala. Ningún trabajo reporta un SP con
+	variables de localización embebido \textit{iterativamente} dentro
+	de un ALNS con retroalimentación dual hacia los operadores de
+	destrucción.
+\end{designbox}
+
+\subsection{Contribución Propuesta}
+
+La novedad del ALNS-SPL \textbf{no} es únicamente combinar un ALNS con un
+SP, sino estudiar sistemáticamente \textbf{qué parte del ciclo
+	bidireccional agrega valor real} en el CLRP. La evidencia acumulada
+permite distinguir tres niveles de contribución:
+
+\begin{enumerate}[label=\textbf{C\arabic*.}]
+	\item \textbf{Master Problem con localización (SPL):} El modelo
+	      maestro incluye variables de apertura $y_i$ acopladas a las
+	      restricciones de capacidad de depósito, decidiendo
+	      simultáneamente qué rutas seleccionar y qué depósitos abrir.
+
+	\item \textbf{Invocación iterativa del master:} El master se
+	      resuelve periódicamente y ante estancamiento, permitiendo
+	      recombinar columnas durante la búsqueda. La ablación muestra que
+	      esta decisión, materializada en \textbf{A2}, es el componente de
+	      mayor impacto del framework.
+
+	\item \textbf{Explotación heurística de duales:} Los duales de
+	      cobertura $\pi_j$ y de capacidad $\mu_i$ se usan para guiar
+	      operadores de destrucción y reparación. La campaña experimental
+	      muestra que esta capa sí contiene señal útil, pero su aporte es
+	      \textbf{aproximado y local}: mejora selectivamente algunas
+	      familias de instancias, sin superar al master iterativo como
+	      componente dominante.
+
+	\item \textbf{Activación condicional y diagnóstico algorítmico:}
+	      La experimentación reveló que la utilidad de la señal dual depende
+	      del contexto. En particular, el operador dual de depósitos sufrió
+	      inicialmente un bug de activación; una vez corregido, se observó
+	      que su mejor versión requiere activación condicional, mientras que
+	      el repair dual muestra comportamiento dependiente del tamaño de la
+	      instancia.
+\end{enumerate}
+
+\begin{literaturebox}[Antecedente conceptual más cercano]
+	Prins et al.~\cite{prins2007} intercambian información
+	bidireccional entre una relajación lagrangiana de localización y
+	un \textit{Granular Tabu Search} de ruteo (LRGTS). El ALNS-SPL
+	perfecciona esta idea: reemplaza la relajación lagrangiana por un
+	\textit{Master Problem} exacto sobre columnas reales, y el tabu
+	search por un ALNS con destrucción guiada por duales. El
+	mecanismo, la arquitectura y el uso de los duales son distintos.
+\end{literaturebox}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Formulación del Master Problem SPL}
+\label{sec:master}
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Notación}
+
+Sea $\Omega$ el pool de rutas factibles recolectadas durante la
+ejecución del ALNS. Para cada ruta $r \in \Omega$, se definen:
+\begin{itemize}[nosep]
+	\item $a_{jr} \in \{0,1\}$: indica si la ruta $r$ visita al
+	      cliente $j \in C$.
+	\item $d(r) \in D$: depósito de origen y retorno de la ruta $r$.
+	\item $q_r = \sum_{j \in C} a_{jr}\, d_j$: carga total de la
+	      ruta $r$.
+	\item $c_r$: costo de la ruta $r$ (distancia de transporte $+$
+	      costo fijo del vehículo $F$).
+\end{itemize}
+
+Se mantienen las variables de apertura $y_i \in \{0,1\}$ para
+cada depósito $i \in D$, con costo fijo $O_i$ y capacidad $W_i$
+según la formulación de dos índices del CLRP.
+
+\subsection{Formulación Matemática (Set Covering con Localización)}
+
+\begin{align}
+	\min \quad & \sum_{r \in \Omega} c_r\, \lambda_r
+	\;+\; \sum_{i \in D} O_i\, y_i
+	\label{eq:master-obj}                                                                   \\[6pt]
+	\text{s.a.} \quad
+	           & \sum_{r \in \Omega} a_{jr}\, \lambda_r \;\geq\; 1
+	           &                                                   & \forall\, j \in C
+	\quad (\pi_j)
+	\label{eq:master-cover}                                                                 \\[4pt]
+	           & \sum_{\substack{r \in \Omega                                               \\ d(r) = i}} q_r\, \lambda_r
+	\;\leq\; W_i\, y_i
+	           &                                                   & \forall\, i \in D
+	\quad (\mu_i)
+	\label{eq:master-cap}                                                                   \\[4pt]
+	           & \lambda_r \in \{0,1\}
+	           &                                                   & \forall\, r \in \Omega
+	\label{eq:master-bin-lambda}                                                            \\[4pt]
+	           & y_i \in \{0,1\}
+	           &                                                   & \forall\, i \in D
+	\label{eq:master-bin-y}
+\end{align}
+
+\begin{remark}[Set Covering en lugar de Set Partitioning]
+	La restricción~\eqref{eq:master-cover} emplea $\geq 1$ en lugar
+	de $= 1$. Esto garantiza factibilidad incluso con un pool
+	restringido, acelera la resolución del solver, y la
+	sobre-cobertura resultante se limpia en post-proceso eliminando
+	las visitas redundantes de mayor costo marginal. Esta decisión
+	está respaldada por Cavaliere et al.~\cite{cavaliere2022}.
+\end{remark}
+
+\begin{remark}[Variables duales]
+	Las cantidades $\pi_j$ y $\mu_i$ denotan las variables duales de
+	la relajación LP de~\eqref{eq:master-cover}
+	y~\eqref{eq:master-cap}, respectivamente. Se obtienen resolviendo
+	la relajación lineal del modelo \textbf{antes} de la resolución
+	MIP, sobre el mismo \textit{snapshot} del pool. Los duales $\pi_j
+		\geq 0$ miden el costo marginal de cubrir al cliente $j$; los
+	duales $\mu_i \leq 0$ miden la tensión de capacidad del depósito
+	$i$ (más negativo $\Rightarrow$ más saturado).
+\end{remark}
+
+\subsection{Costo Reducido Corregido para el LRP}
+
+\begin{criticalbox}[Corrección crítica respecto al diseño inicial]
+	La fórmula de costo reducido para la poda del pool debe incluir
+	el dual de la restricción de capacidad del depósito de origen, no
+	solo los duales de cobertura de clientes. Según la estructura de
+	pricing de Ponboon et al.~\cite{ponboon2016}:
+	\begin{equation}
+		\overline{c}_r \;=\; c_r
+		\;-\; \sum_{j \in C} a_{jr}\, \pi_j
+		\;-\; \mu_{d(r)}
+		\label{eq:reduced-cost}
+	\end{equation}
+	Dado que $\mu_{d(r)} \leq 0$, el término $-\mu_{d(r)} \geq 0$
+	\textbf{incrementa} el costo reducido de rutas asignadas a
+	depósitos saturados, facilitando su poda. Columnas con
+	$\overline{c}_r < 0$ son matemáticamente prometedoras para el
+	master.
+\end{criticalbox}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Arquitectura Algorítmica}
+\label{sec:architecture}
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Flujo de Control Principal (Algoritmo~1)}
+
+\begin{algorithm}[H]
+	\caption{ALNS-SPL para el CLRP}
+	\label{alg:main}
+	\begin{algorithmic}[1]
+		\Require Instancia $(D,C,O,W,Q,F,c)$; parámetros ALNS
+		$(\alpha, T_0, \rho, \sigma_1\text{--}\sigma_4, T_{\text{seg}},
+			I_{\max})$; parámetros SPL $(K, X, \mathit{TL},
+			\mathit{TL}_{\text{final}}, |\Omega|_{\max}, \gamma)$
+		\Ensure Mejor solución $s_{\text{best}}$
+
+		\State $s \gets \textsc{GenerateInitialSolution}()$
+		\Comment{All-Open + Greedy}
+		\State $s_{\text{best}} \gets s$;\quad $w_i \gets 1 \;\forall i$;
+		\quad $T \gets T_0$
+		\State $\Omega \gets \emptyset$
+		\Comment{\textbf{Pool de columnas}}
+		\State $\boldsymbol{\pi} \gets \texttt{null}$;\quad
+		$\boldsymbol{\mu} \gets \texttt{null}$
+		\Comment{\textbf{Duales vigentes}}
+		\State $\mathit{noMejora} \gets 0$
+
+		\While{criterio de parada no cumplido}
+		\State Seleccionar $d \in \mathcal{D}_{\text{ops}}$ y
+		$r \in \mathcal{R}_{\text{ops}}$ por ruleta adaptativa
+		\Comment{$\mathcal{D}_{\text{ops}}$ incluye
+		\textsc{DualGuidedRemoval}}
+		\State $s' \gets \textsc{Repair}(\textsc{Destroy}(s, d, q), r)$
+
+		\If{$f(s') < f(s_{\text{best}})$}
+		\State $s \gets s'$;\; $s_{\text{best}} \gets s'$;\;
+		asignar $\sigma_1$;\; $\mathit{noMejora} \gets 0$
+		\ElsIf{$f(s') < f(s)$}
+		\State $s \gets s'$;\; asignar $\sigma_2$;\;
+		$\mathit{noMejora}$++
+		\ElsIf{$U(0,1) < \exp(-(f(s')-f(s))/T)$}
+		\State $s \gets s'$;\; asignar $\sigma_3$;\;
+		$\mathit{noMejora}$++
+		\Else
+		\State asignar $\sigma_4$;\; $\mathit{noMejora}$++
+		\EndIf
+
+		\State \textsc{PoolInsert}$(\Omega, s')$
+		\Comment{\textbf{Alg.~\ref{alg:pool}} --- toda solución
+			aceptada}
+
+		\State $T \gets \alpha \cdot T$
+		\If{$\mathit{iter} \equiv 0 \pmod{T_{\text{seg}}}$}
+		\State \textsc{UpdateWeights}$(w, \rho)$
+		\EndIf
+
+		\Statex \Comment{\textbf{--- Invocación del Master SPL ---}}
+		\If{$(\mathit{iter} \equiv 0 \pmod{K})$ \textbf{or}
+			$(\mathit{noMejora} \geq X)$}
+		\State $(s_{\text{SP}}, \boldsymbol{\pi}, \boldsymbol{\mu})
+			\gets \textsc{SolveMasterSPL}(\Omega, \mathit{TL})$
+		\Comment{\textbf{Alg.~\ref{alg:master}}}
+		\If{$f(s_{\text{SP}}) < f(s_{\text{best}})$}
+		\State $s_{\text{best}} \gets s_{\text{SP}}$
+		\EndIf
+		\If{$f(s_{\text{SP}}) < f(s)$}
+		\State $s \gets s_{\text{SP}}$
+		\Comment{Reinyección como incumbente}
+		\State $T \gets \max(T,\; \gamma \cdot T_0)$
+		\Comment{Reheat parcial}
+		\EndIf
+		\State $\mathit{noMejora} \gets 0$
+		\EndIf
+		\EndWhile
+
+		\State $(s_{\text{SP}}, \_, \_) \gets
+			\textsc{SolveMasterSPL}(\Omega, \mathit{TL}_{\text{final}})$
+		\Comment{Pasada final con TL mayor}
+		\State \Return $\min\{s_{\text{best}},\; s_{\text{SP}}\}$
+	\end{algorithmic}
+\end{algorithm}
+
+
+\subsection{Gestión del Pool (Algoritmo~2)}
+
+\begin{algorithm}[H]
+	\caption{\textsc{PoolInsert}$(\Omega, s')$}
+	\label{alg:pool}
+	\begin{algorithmic}[1]
+		\For{cada ruta $R_m = (i, c_1, \ldots, c_p, i)$ en $s'$}
+		\State $h \gets \textsc{Hash}(\{c_1, \ldots, c_p\}, i)$
+		\Comment{Hash del multiconjunto de clientes $+$ depósito}
+		\If{$h \notin \textsc{TablaHash}(\Omega)$}
+		\State Crear columna $r$: $a_{jr}$, $d(r) \gets i$,
+		$q_r \gets \sum d_j$, $c_r \gets \text{dist}(R_m) + F$
+		\State $\Omega \gets \Omega \cup \{r\}$;\quad registrar $h$
+		\EndIf
+		\EndFor
+		\If{$|\Omega| > |\Omega|_{\max}$}
+		\Comment{Poda por costo reducido corregido}
+		\If{$\boldsymbol{\pi} \neq \texttt{null}$}
+		\State $\overline{c}_r \gets c_r - \sum_j a_{jr}\pi_j
+			- \mu_{d(r)} \quad \forall\, r \in \Omega$
+		\Comment{Ec.~\eqref{eq:reduced-cost}}
+		\State Eliminar el 20\% de columnas con mayor
+		$\overline{c}_r$
+		\State \quad (proteger columnas de $s_{\text{best}}$ y
+		última $s_{\text{SP}}$)
+		\Else
+		\State Eliminar el 20\% con mayor
+		$c_r / |\text{clientes}(r)|$
+		\EndIf
+		\EndIf
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{literaturebox}[Sustento: evaluación en $O(1)$ por hash]
+	Toffolo et al.~\cite{toffolo2019} demuestran que mapear la
+	secuencia de visitas a una clave hash aditiva/multiplicativa
+	permite consultar la memoria global y evitar duplicados en tiempo
+	$O(1)$, previniendo el cuello de botella computacional al
+	alimentar el SP.
+\end{literaturebox}
+
+
+\subsection{Resolución del Master Problem (Algoritmo~3)}
+
+\begin{algorithm}[H]
+	\caption{\textsc{SolveMasterSPL}$(\Omega, \mathit{TL})$}
+	\label{alg:master}
+	\begin{algorithmic}[1]
+		\Statex \Comment{Modelo:
+			Ecs.~\eqref{eq:master-obj}--\eqref{eq:master-bin-y}}
+		\State Construir/actualizar modelo MIP incrementalmente
+		(agregar columnas nuevas vía \texttt{addCols})
+		\State Resolver relajación LP del modelo
+		\Comment{Simplex dual, $< 0.5$\,s}
+		\State $\pi_j \gets$ dual de restricción~\eqref{eq:master-cover}
+		$\quad \forall\, j \in C$
+		\State $\mu_i \gets$ dual de restricción~\eqref{eq:master-cap}
+		$\quad \forall\, i \in D$
+
+		\Statex \Comment{Resolver MIP sobre el \textbf{mismo snapshot}
+			de $\Omega$}
+		\State Pasar solución anterior $(\lambda^*, y^*)$ como
+		\textit{warm start}
+		\Comment{Extender con ceros para columnas nuevas}
+		\State Resolver MIP con \textit{time limit} = $\mathit{TL}$,
+		threads $= 1$, semilla fija
+		\State $s_{\text{SP}} \gets
+			\textsc{Decode}(\{\,r : \lambda_r = 1\,\} \cup
+			\{\,i : y_i = 1\,\})$
+
+		\Statex \Comment{Limpieza de sobre-cobertura}
+		\For{cada cliente $j$ cubierto por $\geq 2$ rutas activas}
+		\State Identificar la ruta donde $j$ tiene mayor costo
+		marginal de inserción
+		\State Remover $j$ de esa ruta
+		\If{ruta queda vacía}
+		\State Eliminar ruta; si su depósito queda sin rutas,
+		cerrar depósito y restar $O_i$
+		\EndIf
+		\EndFor
+		\State Recalcular $f(s_{\text{SP}})$
+		\State Validar con validador independiente (VAL:OK)
+
+		\State \Return $(s_{\text{SP}}, \boldsymbol{\pi},
+			\boldsymbol{\mu})$
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{criticalbox}[Sincronización LP/MIP]
+	El pool $\Omega$ \textbf{no debe modificarse} entre la resolución
+	de la relajación LP (línea~2) y la resolución MIP (línea~7). Si
+	una columna se agrega entre ambas llamadas, los duales no
+	corresponderán al modelo entero. En la implementación, bloquear
+	inserciones al pool durante la ejecución de
+	\textsc{SolveMasterSPL}.
+\end{criticalbox}
+
+
+\subsection{Operadores Guiados por Duales (Algoritmo~4)}
+
+La exploración experimental terminó organizándose en tres familias de
+operadores guiados por duales:
+
+\begin{enumerate}[label=\textbf{G\arabic*.}]
+	\item \textbf{Destroy guiado por duales de clientes} (A3C): prioriza
+	      clientes con $\pi_j$ alto.
+	\item \textbf{Destroy guiado por duales de depósitos} (A3D/A3D*): usa
+	      la magnitud de $\mu_i$ para cerrar depósitos con señal fuerte,
+	      combinado opcionalmente con el costo fijo de apertura.
+	\item \textbf{Repair guiado por duales} (A2-DR-$\lambda$): modifica la
+	      evaluación de inserción greedy/regret añadiendo un bono dual a
+	      las posiciones candidatas. Esta línea fue la primera en superar a
+	      A2 en una familia de instancias (n=100), aunque no de forma
+	      robusta en n=200.
+\end{enumerate}
+
+\begin{designbox}[title={Decisión de diseño: dos operadores, no tres}]
+	La revisión por pares sugirió dividir la destrucción de depósitos
+	en tres operadores separados (saturado, subutilizado, clientes).
+	Descartamos esa división por parsimonia algorítmica: con
+	$I_{\max} = 5{,}000$ iteraciones y 7+~operadores, cada uno
+	recibe pocas muestras para que la ruleta adaptativa aprenda su
+	utilidad. Más operadores diluyen la señal estadística de los
+	pesos. Se mantienen \textbf{dos} operadores duales: uno para
+	clientes y uno unificado para depósitos. Si la ablación
+	experimental justifica la separación, se reportará como
+	refinamiento.
+\end{designbox}
+
+\begin{algorithm}[H]
+	\caption{Operadores guiados por duales}
+	\label{alg:dual}
+	\begin{algorithmic}[1]
+		\Statex \textbf{Operador A:}
+		\textsc{DualGuidedCustomerRemoval}$(s, q, \boldsymbol{\pi})$
+		\If{$\boldsymbol{\pi} = \texttt{null}$}
+		\Return \textsc{RandomRemoval}$(s, q)$
+		\Comment{Fallback pre-primer-master}
+		\EndIf
+		\For{cada cliente $j$ asignado en $s$}
+		\State $\text{score}_j \gets
+			\dfrac{\pi_j}{\max_k \pi_k} \cdot U(0.8,\; 1.2)$
+		\Comment{Normalización $+$ ruido estocástico}
+		\EndFor
+		\State Ordenar clientes descendentemente por $\text{score}_j$
+		\State Remover los primeros $q$ clientes $\to$ banco $U$
+		\State \Return $(s, U)$
+
+		\Statex
+		\Statex \textbf{Operador B:}
+		\textsc{DualGuidedDepotClosing}$(s, \boldsymbol{\mu}, O)$
+		\If{$\boldsymbol{\mu} = \texttt{null}$ \textbf{or no existe señal dual suficiente}}
+		\Return \textsc{RandomDepotClosing}$(s)$
+		\Comment{Fallback si $\mu_i \approx 0$ en la mayoría de depósitos}
+		\EndIf
+		\State $\mu_{\min} \gets \min_i \mu_i$
+		\State $\text{signalExists} \gets
+			\left(\%\text{ duales de depósito no nulos} \ge \tau_{\mu}\right)
+			\lor \left(|\mu_{\min}| > \epsilon_{\mu}\right)$
+		\If{\textbf{not} $\text{signalExists}$}
+		\Return \textsc{RandomDepotClosing}$(s)$
+		\EndIf
+		\For{cada depósito abierto $i$ en $s$}
+		\State $\mu_i^{\text{norm}} \gets \dfrac{|\mu_i|}{|\mu_{\min}| + \varepsilon}$
+		\State $O_i^{\text{norm}} \gets \dfrac{O_i}{\max_k O_k}$
+		\State $\text{score}_i \gets
+			\left(\eta \cdot \mu_i^{\text{norm}} + (1-\eta) \cdot O_i^{\text{norm}}\right)
+			\cdot U(0.9,\; 1.1)$
+		\Comment{Más tensión dual y mayor costo fijo implican mayor prioridad}
+		\EndFor
+		\State Seleccionar depósito $i$ proporcional a $\text{score}_i$
+		(ruleta)
+		\State Cerrar $i$; enviar todos sus clientes al banco $U$
+		\State \Return $(s, U)$
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+	\caption{Dual-Guided Repair (versión usada en la ablación A2-DR)}
+	\label{alg:dual-repair}
+	\begin{algorithmic}[1]
+		\Statex \textbf{Entrada:} cliente pendiente $j$, posición candidata
+		$(a \rightarrow b)$ en una ruta del depósito $i$
+		\State Calcular costo incremental estándar:
+		\[
+			\Delta(j,a\rightarrow b)=c_{a,j}+c_{j,b}-c_{a,b}
+		\]
+		\If{$\boldsymbol{\pi}$ y $\boldsymbol{\mu}$ disponibles}
+		\State $\text{bonus}(j,i)=\alpha \cdot \dfrac{\pi_j}{\max_k \pi_k}
+			+ \beta \cdot \dfrac{|\mu_i|}{\max_h |\mu_h|}$
+		\State $\lambda_{\mathrm{ef}} \gets \lambda \cdot
+			\text{escala}(\Delta)$
+		\State $\text{eval}(j,a\rightarrow b,i) \gets
+			\Delta(j,a\rightarrow b)-\lambda_{\mathrm{ef}}\,\text{bonus}(j,i)$
+		\Else
+		\State $\text{eval}(j,a\rightarrow b,i) \gets
+			\Delta(j,a\rightarrow b)$
+		\EndIf
+		\State Elegir la inserción con menor $\text{eval}$
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{remark}[Lectura empírica de la capa dual]
+	La evidencia acumulada sugiere un patrón unificador: la señal dual es
+	más valiosa cuanto más exacto es el mecanismo que la explota. El master
+	iterativo la usa globalmente y domina; los destroyers duales la usan de
+	forma heurística y aportan mejoras marginales; el repair dual añade una
+	mejora localizada en instancias medianas, pero no en las grandes.
+\end{remark}
+
+\begin{remark}[Interpretación del parámetro $\eta$]
+	El parámetro $\eta \in [0,1]$ controla el balance entre la señal
+	dual de capacidad y el costo fijo de apertura. Con $\eta$ alto,
+	el operador privilegia depósitos con mayor tensión dual; con
+	$\eta$ bajo, privilegia depósitos caros. En la implementación
+	actual se usa un valor inicial $\eta = 0.5$.
+\end{remark}
+
+\begin{remark}[Jerarquía de operadores]
+	Siguiendo a Hemmelmayr et al.~\cite{hemmelmayr2012}, el operador
+	de depósitos (Operador~B) pertenece a la familia de ``gran
+	impacto''. Su activación en la ruleta adaptativa solo se habilita
+	tras un número mínimo de iteraciones sin mejora, protegiendo la
+	estabilidad del pool de columnas.
+\end{remark}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Justificación Estructural}
+\label{sec:justification}
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Por qué el CLRP requiere esta combinación}
+
+La eficacia del ALNS-SPL no es genérica: está condicionada por
+cuatro propiedades estructurales del CLRP que justifican la
+complementariedad entre el ALNS y el Master SPL.
+
+\paragraph{(a) El CLRP es un problema de selección de conjuntos
+	con dos capas acopladas.}
+El CVRP admite naturalmente una formulación de \textit{Set
+	Partitioning}~\cite{balinski1964}: una solución es una selección
+de rutas-columna. El CLRP añade una segunda capa de selección:
+qué depósitos activar. Ambas decisiones son combinatorias de
+\textit{selección}, no de \textit{secuencia}. El ALNS opera
+sobre secuencias (mover, intercambiar, insertar clientes) y
+aproxima la selección solo indirectamente. El Master SPL ataca
+ambas capas de selección en su formulación natural y de forma
+exacta. Vidal et al.~\cite{vidal2019} argumentan que las
+metaheurísticas de trayectoria dominan la optimización de
+secuencias pero recombinan conjuntos pobremente; el SP es su
+complemento exacto. En el CLRP, este argumento tiene peso
+doble.
+
+\paragraph{(b) La decisión de localización es binaria, global y
+	de alto impacto.}
+Abrir o cerrar un depósito reconfigura cuencas enteras de
+clientes: un movimiento de granularidad enorme con solo $2^m$
+estados. Los operadores locales del ALNS navegan mal ese
+subespacio. El Master SPL evalúa la apertura de depósitos
+exactamente y en conjunto con las rutas disponibles, vía la
+restricción~\eqref{eq:master-cap}.
+
+\paragraph{(c) El diagnóstico empírico previo señala la carencia.}
+Nuestro estudio previo demostró que el ALNS pierde en instancias
+pequeñas ($n=20$) porque sus inserciones greedy solo aproximan
+localmente las asignaciones depósito--cliente que el LRP-Split
+explora de forma exacta. El Master SPL provee recombinación
+óptima con costo amortizado constante, sin heredar el cuello de
+botella por generación del MA$|$PM.
+
+\paragraph{(d) La relajación LP del Set Covering es apretada.}
+Las formulaciones SP de ruteo son conocidas por sus gaps de
+integralidad pequeños, lo que significa que los duales $\pi_j$
+son precios de cobertura de alta fidelidad. En una formulación
+con relajación floja, los duales serían ruido; en esta, son un
+mapa preciso de dónde debe buscar el ALNS.
+
+
+\subsection{Análisis de Costo Computacional}
+
+El costo total del ALNS-SPL se descompone aditivamente:
+
+\begin{equation}
+	T_{\text{total}} \;\approx\;
+	\underbrace{T_{\text{ALNS}}(n)}_{\text{crece con } n}
+	\;+\;
+	\underbrace{N_{\text{masters}} \times \mathit{TL}}_{\text{%
+			acotado por diseño, }\approx\text{constante}}
+	\label{eq:cost}
+\end{equation}
+
+\begin{proposition}[Factor de penalización decreciente]
+	Sea $F_{\text{SPL}}(n) = T_{\text{total}} /
+		T_{\text{ALNS}}(n)$ el factor de penalización computacional del
+	ALNS-SPL respecto al ALNS base. Dado que el segundo término
+	de~\eqref{eq:cost} es independiente de $n$:
+	\[
+		\lim_{n \to \infty} F_{\text{SPL}}(n) \;=\; 1
+	\]
+	Es decir, el sobrecosto relativo del Master SPL \textbf{decrece}
+	con la escala. Esto contrasta con el MA$|$PM, cuyo factor crece
+	superlinealmente ($31\times \to 99\times \to 202\times$).
+\end{proposition}
+
+\begin{table}[h]
+	\centering
+	\caption{Estimación de tiempos ALNS-SPL vs.\ referencias (datos
+		del ALNS base y MA$|$PM medidos empíricamente)}
+	\label{tab:cost}
+	\begin{tabular}{@{}lrrrrr@{}}
+		\toprule
+		\textbf{Escala}               & $T_{\text{ALNS}}$ &
+		$T_{\text{SPL}}^{\text{est}}$ &
+		$F_{\text{SPL}}$              &
+		$T_{\text{MA|PM}}$            &
+		$F_{\text{MA|PM}}$                                                                         \\
+		\midrule
+		$n=50$                        & $\sim$0.2\,s      & $\sim$5--10\,s  & $\sim$25--50$\times$
+		                              & $\sim$7\,s        & 31$\times$                             \\
+		$n=100$                       & $\sim$1.7\,s      & $\sim$10--20\,s & $\sim$6--12$\times$
+		                              & $\sim$167\,s      & 99$\times$                             \\
+		$n=200$                       & $\sim$13\,s       & $\sim$30--60\,s & $\sim$3--5$\times$
+		                              & $\sim$2480\,s     & 202$\times$                            \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Correcciones y Decisiones de Diseño}
+\label{sec:corrections}
+% ══════════════════════════════════════════════════════════════
+
+Esta sección consolida las correcciones derivadas de la revisión
+por pares y las decisiones de diseño fundamentadas.
+
+\subsection{Correcciones Incorporadas}
+
+\begin{enumerate}[label=\textbf{R\arabic*.}]
+	\item \textbf{Costo reducido con dual de depósito.} La fórmula
+	      de poda se corrigió para incluir $\mu_{d(r)}$
+	      (Ec.~\eqref{eq:reduced-cost}), siguiendo la estructura de
+	      pricing de Ponboon et al.~\cite{ponboon2016}.
+
+	\item \textbf{Sincronización LP/MIP.} Se garantiza que el pool
+	      $\Omega$ permanezca inmutable entre la resolución LP (duales)
+	      y la resolución MIP (solución entera) del Algoritmo~\ref{alg:master}.
+
+	\item \textbf{Limpieza de sobre-cobertura completa.} El
+	      post-proceso del Set Covering ahora incluye: (a)~eliminar
+	      duplicados por mayor costo marginal, (b)~eliminar rutas
+	      vacías, (c)~cerrar depósitos sin rutas y restar $O_i$,
+	      (d)~recalcular $f(s_{\text{SP}})$, (e)~validar con VAL:OK.
+\end{enumerate}
+
+
+\subsection{Decisiones de Diseño Fundamentadas}
+
+\begin{enumerate}[label=\textbf{D\arabic*.}]
+	\item \textbf{Dos operadores duales, no tres.} Se mantiene un
+	      operador dual de clientes y uno unificado de depósitos con
+	      parámetro $\eta$ que controla el balance
+	      saturación/holgura. La parsimonia protege la señal
+	      estadística de la ruleta adaptativa con $I_{\max} = 5{,}000$
+	      iteraciones.
+
+	\item \textbf{Activación condicional del dual de depósitos.} La
+	      evidencia experimental mostró que los duales de depósito son
+	      nulos en una fracción sustancial de las llamadas LP. Por ello,
+	      el operador de depósitos no se activa siempre: solo se utiliza
+	      cuando existe señal dual suficiente (porcentaje mínimo de
+	      duales no nulos o magnitud mínima de $|\mu_{\min}|$). En caso
+	      contrario, el algoritmo recurre a un cierre de depósito no
+	      guiado. Esta variante condicional se reporta como
+	      \textbf{A3D*}.
+
+	\item \textbf{Warm start incremental.} El modelo MIP se
+	      construye incrementalmente entre invocaciones (solo se
+	      agregan columnas nuevas), y la solución anterior se pasa como
+	      \textit{warm start} extendida con ceros. Esto reduce el
+	      tiempo del solver en invocaciones posteriores.
+
+	\item \textbf{Suavizado exponencial de duales.} Para mitigar
+	      la degeneración dual en instancias pequeñas (múltiples
+	      óptimos duales del LP), los duales se suavizan entre
+	      resoluciones:
+	      \begin{equation}
+		      \hat{\pi}_j^{(t)} = \beta \cdot \pi_j^{(t)}
+		      + (1-\beta) \cdot \hat{\pi}_j^{(t-1)},
+		      \qquad \beta \in [0.3, 0.7]
+		      \label{eq:smooth}
+	      \end{equation}
+	      Los duales suavizados $\hat{\pi}_j$ se usan en el
+	      Algoritmo~\ref{alg:dual}; los duales crudos $\pi_j$ se usan
+	      en la poda del pool (Ec.~\eqref{eq:reduced-cost}).
+
+	\item \textbf{Poda del pool activada por eventos del master.} La
+	      primera versión del framework mostró que \texttt{pool\_prune}
+	      podía consumir cerca del 40\% del tiempo total. La versión
+	      actual limita la poda a eventos asociados al master y usa
+	      selección parcial sobre las peores columnas, evitando ordenar
+	      el pool completo tras cada inserción.
+\end{enumerate}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Protocolo Experimental}
+\label{sec:experiments}
+% ══════════════════════════════════════════════════════════════
+
+\subsection{Entorno y Reproducibilidad}
+
+Se mantiene estrictamente el entorno del estudio previo: C++17,
+GCC~$-$O2, Intel Core i9-13900H, semilla fija
+$\mathit{seed} = 42$, ejecución determinista. El solver HiGHS se
+configura con \texttt{threads=1} y semilla interna fija. Se
+reporta la versión exacta del solver para reproducibilidad.
+
+La campaña actual corresponde a una \textbf{fase exploratoria con
+	3 semillas compartidas por todas las variantes}
+($11,23,37$), diseñada para estabilizar la instrumentación,
+depurar las métricas y obtener evidencia preliminar. En la fase
+final del manuscrito se incrementará el experimento a
+\textbf{10 semillas} manteniendo el mismo protocolo y las mismas
+variantes, con el fin de robustecer las conclusiones
+estadísticas.
+
+\subsection{Ablación en Cascada}
+
+El diseño experimental aísla la contribución de cada componente
+nuevo:
+
+\begin{table}[h]
+	\centering
+	\caption{Variantes para la ablación final del framework}
+	\label{tab:ablation}
+	\begin{tabular}{@{}p{1.4cm}p{4.8cm}p{2.4cm}p{5.2cm}@{}}
+		\toprule
+		\textbf{ID} & \textbf{Descripción resumida}                  & \textbf{RPD medio} & \textbf{Lectura experimental}                                                            \\
+		\midrule
+		A0          & ALNS base                                      & $-7.95$            & Línea base de trayectoria pura.                                                          \\
+		A1          & A0 $+$ master final                            & $-8.22$            & El post-proceso aislado no explica la mejora principal.                                  \\
+		A2          & A1 $+$ master iterativo                        & $-9.51$            & Mejor variante global; recombinación exacta y periódica del pool.                        \\
+		A2R         & A2 $+$ reinyección y reheat                    & $-9.17$            & La intensificación agresiva deteriora especialmente instancias grandes.                  \\
+		A3C         & A2R $+$ destroy dual de clientes               & $-7.03$            & La señal $\pi_j$ es útil pero insuficiente para cerrar la brecha con A2.                 \\
+		A3D-e100    & Destroy dual de depósitos corregido ($\eta=1$) & $-8.51$            & Mejor versión del operador dual de depósitos tras corregir el gate.                      \\
+		A3X-RC      & Destroy por costo reducido de ruta             & $-8.20$            & La señal por costo reducido ayuda marginalmente dentro de la familia A3.                 \\
+		A2-DR-03    & Repair dual con $\lambda=0.3$                  & mejora en $n=100$  & Primera mejora dual sobre A2 en una familia de instancias; efecto no robusto en $n=200$. \\
+		\midrule
+		Ref         & MA$|$PM                                        & ---                & Referencia externa de alta calidad y alto costo computacional.                           \\
+		Ref         & BKS histórico de Prodhon                       & ---                & Contexto absoluto para RPD y TTT.                                                        \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+La comparación principal deja de basarse en el gap histórico
+agregado y pasa a ser la desviación relativa pareada respecto del
+baseline A0:
+\[
+	\Delta^{A0}_{a,i,s} =
+	100\frac{z_{a,i,s}-z_{A0,i,s}}{z_{A0,i,s}}.
+\]
+Los análisis incrementales se reportan mediante:
+\[
+	\Delta^{A\rightarrow B}_{i,s} =
+	100\frac{z_{B,i,s}-z_{A,i,s}}{z_{A,i,s}},
+\]
+lo que permite aislar el efecto marginal de cada componente de la
+arquitectura.
+
+\subsection{Banco de Pruebas}
+
+La evaluación principal utiliza las \textbf{30 instancias de
+	Prodhon con BKS disponible}. Las 11 instancias ad hoc sin BKS se
+usan únicamente para validación e instrumentación, pero no forman
+parte del análisis estadístico central. Los resultados se separan
+por tamaño de instancia en tres grupos:
+\[
+	n \le 50,\qquad 50 < n \le 100,\qquad n > 100.
+\]
+
+\subsection{Métricas}
+
+\begin{enumerate}[nosep,label=(\alph*)]
+	\item \textbf{Métrica principal de calidad:}
+	      $\Delta^{A0}_{a,i,s}$ pareado respecto de A0.
+	\item \textbf{Comparaciones incrementales:}
+	      $\Delta^{A\rightarrow B}_{i,s}$ entre variantes consecutivas o
+	      con base común, según la estructura causal de la ablación.
+	\item \textbf{Contexto absoluto:} gap histórico respecto del BKS
+	      de Prodhon y desviación respecto del mejor valor experimental.
+	\item \textbf{Robustez:} mejor, promedio, mediana, desviación
+	      estándar y peor costo por instancia y variante.
+	\item \textbf{W/T/L por runs} (instancia--semilla) y
+	      \textbf{W/T/L por instancia} (tras agregar semillas), siendo
+	      esta segunda tabla la referencia principal por estar alineada
+	      con la unidad experimental de los tests estadísticos.
+	\item \textbf{Time-to-Target (TTT):} con censura explícita a 30
+	      segundos, reportando tasa de éxito y TTT condicional al éxito.
+	      El target se define respecto del mejor valor experimental por
+	      instancia, evitando sesgos por dificultad desigual del BKS
+	      histórico.
+	\item \textbf{Convergencia pareada:}
+	      $\Delta^{A0}(t)$ con mediana e IQR a lo largo del tiempo,
+	      priorizando la comparación $A0$ vs.~$A2$ vs.~A3D-e100 y
+	      A2-DR-03.
+	\item \textbf{Costo computacional:} descomposición del tiempo en
+	      búsqueda, pool, master y validación.
+	\item \textbf{Diagnóstico del master:} número de llamadas,
+	      reinyecciones, mejoras y cambios registrados por llamada.
+	\item \textbf{Diagnóstico dual:} magnitud, estabilidad y utilidad
+	      relativa de los operadores guiados por duales frente a los
+	      operadores convencionales. La evolución dual se reporta en
+	      términos de magnitud absoluta normalizada por instancia,
+	      separando clientes y depósitos.
+\end{enumerate}
+
+\subsection{Análisis Estadístico}
+
+El análisis estadístico principal se realiza a nivel de
+\textbf{instancia}. Primero se agregan las semillas por instancia
+y variante, y luego se aplican pruebas de Wilcoxon signed-rank
+entre pares de variantes relevantes. Se reportan el número de
+pares no nulos, la mediana del delta pareado, el estadístico de
+Wilcoxon $W_{\mathrm{stat}}$, el $p$-value crudo y ajustado por
+Holm, el tamaño de efecto como correlación rank-biserial y su
+dirección.
+
+Dado que la campaña actual utiliza solo 3 semillas, los resultados
+estadísticos deben leerse como \textbf{evidencia exploratoria}, no
+como confirmación definitiva. La extensión a 10 semillas permitirá
+incrementar la potencia estadística del estudio final.
+
+En esta etapa se utiliza el protocolo de \textbf{igual tiempo}
+($T_{\max}=30$~s) para depuración y comparación rápida. La fase
+final del estudio incorporará además un protocolo de
+\textbf{igual número de iteraciones} para separar el valor
+algorítmico de cada componente de su overhead computacional.
+
+Los resultados exploratorios obtenidos hasta el momento permiten una
+narrativa final más precisa: \textbf{A2} emerge como la mejor variante
+global porque usa la información dual de forma exacta y global a través
+del master; las variantes de destroy guiado por duales contienen señal
+real, pero su explotación heurística es demasiado local para superar a
+A2; y el \textbf{repair dual} representa la línea de trabajo más
+prometedora, pues es la única que mejora a A2 en una familia de
+instancias (n=100), aunque todavía sin robustez transversal a escalas
+grandes.
+
+\subsection{Figuras y Tablas Esperadas}
+
+La versión actual del estudio organiza sus salidas en cuatro
+familias: calidad pareada, robustez, velocidad para alcanzar
+objetivos y costo computacional.
+
+\paragraph{Figuras principales.}
+\begin{enumerate}[nosep,label=F\arabic*.]
+	\item Distribución de $\Delta^{A0}$ respecto de A0.
+	\item Convergencia pareada $\Delta^{A0}(t)$, destacando A0,
+	      A2, A3D-e100 y A2-DR-03 como narrativa central.
+	\item Time-to-Target con censura explícita a 30 segundos.
+	\item Distribución diagnóstica de cambios de costo registrados por
+	      el master.
+	\item Descomposición temporal por módulo.
+	\item Evolución de la magnitud dual absoluta normalizada a lo largo
+	      del progreso del master.
+	\item Utilidad comparativa entre operadores dual-guided y
+	      convencionales.
+\end{enumerate}
+
+\paragraph{Tablas principales.}
+\begin{enumerate}[nosep,label=T\arabic*.]
+	\item Resumen agregado por variante.
+	\item W/T/L por runs y por instancia.
+	\item Tests estadísticos frente a A0.
+	\item Tests incrementales por componente.
+	\item Resumen TTT con tasa de éxito y censura.
+	\item Diagnóstico agregado del master.
+	\item Descomposición temporal exacta.
+	\item Comparación contra BKS histórico.
+	\item Resultados por tamaño de instancia.
+\end{enumerate}
+
+\subsection{Lectura Esperada de los Resultados Observados}
+
+La evidencia empírica obtenida con 30 instancias y 3 semillas por
+variante permite anticipar una interpretación preliminar del estudio.
+
+\paragraph{A1 como control conceptual.}
+La pasada final del master reproduce en gran medida el comportamiento
+de A0. Por tanto, A1 funciona principalmente como control para
+verificar que el patrón clásico de post-procesamiento por set
+partitioning no basta para explicar mejoras sostenidas en el CLRP.
+
+\paragraph{A2 como variante principal actual.}
+La invocación iterativa del master sin depender de reinyección agresiva
+es, hasta el momento, la contribución más defendible del framework.
+En la campaña exploratoria, A2 ofrece el mejor balance entre calidad
+media, robustez descriptiva y velocidad para alcanzar targets, lo que
+justifica tratarlo como la variante de referencia principal dentro de
+ALNS-SPL.
+
+\paragraph{A2R como evidencia negativa útil.}
+La reinyección y el reheat no muestran una mejora global consistente
+respecto de A2. Esto sugiere que reiniciar la trayectoria de búsqueda
+con demasiada frecuencia puede interrumpir recorridos productivos,
+especialmente en instancias medianas y grandes.
+
+\paragraph{Destroy dual: utilidad marginal, no dominante.}
+La corrección del gate del operador dual de depósitos reveló que la
+señal estaba siendo anulada por un bug de activación. Tras corregirlo,
+la mejor versión del destroy dual de depósitos resultó ser A3D-e100,
+confirmando que la señal dual pura supera a la mezcla con costo fijo.
+Sin embargo, ni A3D-e100 ni A3X-RC superan a A2: los duales ayudan, pero
+el uso heurístico y local de esa información no reemplaza la
+recombinación exacta del master.
+
+\paragraph{Repair dual como línea más prometedora.}
+La variante A2-DR-03, basada en inserción greedy/regret con bono dual,
+es la primera en mostrar mejora sobre A2 dentro de una familia de
+instancias (n=100). No obstante, la mejora desaparece y se invierte en
+n=200. La lectura metodológica es valiosa: el repair dual sí posee
+potencial, pero necesita una política de activación adaptativa por
+escala o por competitividad de las posiciones de inserción.
+
+\paragraph{Lección estructural del ciclo bidireccional.}
+La evidencia completa sugiere un principio unificador: la señal dual es
+más valiosa cuanto más exacto es el mecanismo que la usa. El master la
+explota de forma exacta y global, y domina. Los destroyers la explotan
+de forma heurística y local, y aportan solo marginalmente. El repair
+dual ocupa una posición intermedia: puede mejorar decisiones de
+inserción, pero solo bajo contextos donde hay empates o alternativas de
+calidad comparable.
+
+\paragraph{Resultado metodológico transversal.}
+Un hallazgo clave del estudio es que la calidad de los resultados no
+depende únicamente de disponer de información dual, sino de saber
+\emph{cuándo} esa señal es informativa y qué mecanismo la puede explotar
+sin destruir la estructura útil ya construida. Esta observación motiva
+como trabajo futuro un repair dual con activación condicional basada en
+el tamaño de instancia o en la densidad de posiciones competitivas
+(varianza de costos incrementales).
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Riesgos y Mitigaciones}
+\label{sec:risks}
+% ══════════════════════════════════════════════════════════════
+
+\begin{table}[h]
+	\centering
+	\caption{Matriz de riesgos del proyecto}
+	\label{tab:risks}
+	\small
+	\begin{tabular}{@{}p{4.5cm}p{5cm}p{4.5cm}@{}}
+		\toprule
+		\textbf{Riesgo}                                           & \textbf{Impacto} & \textbf{Mitigación}            \\
+		\midrule
+		MIP excede TL en $n=200$                                  &
+		Solución subóptima del master                             &
+		Set covering relajado $+$ poda por $\overline{c}_r$ $+$ warm start                                            \\
+		\addlinespace
+		SP no mejora al ALNS (H1 falla)                           &
+		Resultado negativo                                        &
+		Reportar como hallazgo válido; A1 (post-proceso) como piso                                                    \\
+		\addlinespace
+		Duales de depósito nulos en gran parte de las llamadas LP &
+		Operador dual de depósitos sin señal útil                 &
+		Activación condicional del operador de depósitos (variante A3D*) y reporte explícito de la tasa de activación \\
+		\addlinespace
+		Master final espurio o mal instrumentado                  &
+		Sobreestimación artificial de la contribución del master  &
+		Filtrar eventos inválidos y reportar la figura del master como diagnóstico preliminar                         \\
+		\addlinespace
+		Solver rompe determinismo                                 &
+		Resultados no reproducibles                               &
+		threads=1, semilla fija, documentar versión                                                                   \\
+		\addlinespace
+		Poda del pool consume demasiado tiempo                    &
+		Menor número efectivo de iteraciones ALNS                 &
+		Poda activada por eventos del master y selección parcial de columnas peores                                   \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Parámetros del Framework}
+\label{sec:params}
+% ══════════════════════════════════════════════════════════════
+
+\begin{table}[h]
+	\centering
+	\caption{Parámetros heredados del ALNS base (sin modificación)}
+	\label{tab:params-alns}
+	\begin{tabular}{@{}llr@{}}
+		\toprule
+		\textbf{Parámetro}     & \textbf{Símbolo}                            & \textbf{Valor} \\
+		\midrule
+		Temperatura inicial    & $T_0$                                       & 50\,000        \\
+		Temperatura final      & $T_f$                                       & 1.0            \\
+		Factor de enfriamiento & $\alpha$                                    & 0.998          \\
+		Factor de reacción     & $\rho$                                      & 0.1            \\
+		Tamaño de segmento     & $T_{\text{seg}}$                            & 100            \\
+		Recompensas            & $\sigma_1 / \sigma_2 / \sigma_3 / \sigma_4$
+		                       & 33 / 9 / 13 / 1                                              \\
+		Iteraciones máximas    & $I_{\max}$                                  & 5\,000         \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+\begin{table}[h]
+	\centering
+	\caption{Parámetros nuevos del módulo SPL}
+	\label{tab:params-spl}
+	\begin{tabular}{@{}llrl@{}}
+		\toprule
+		\textbf{Parámetro}       & \textbf{Símbolo}                                        & \textbf{Rango inicial}
+		                         & \textbf{Rol}                                                                     \\
+		\midrule
+		Frecuencia del master    & $K$                                                     & 500--1\,500
+		                         & Iters.\ entre invocaciones periódicas                                            \\
+		Umbral de estancamiento  & $X$                                                     & 300--500
+		                         & Iters.\ sin mejora que disparan master                                           \\
+		Time limit MIP           & $\mathit{TL}$                                           & 2--5\,s
+		                         & Presupuesto por invocación interna                                               \\
+		Time limit por corrida   & $T_{\max}$                                              & 30\,s
+		                         & Presupuesto exploratorio actual por ejecución                                    \\
+		Time limit pasada final  & $\mathit{TL}_{\text{final}}$                            & 30--60\,s
+		                         & Presupuesto de la pasada final                                                   \\
+		Fracción de reheat       & $\gamma$                                                & 0.1--0.3
+		                         & Recalentamiento tras reinyección                                                 \\
+		Tamaño máximo del pool   & $|\Omega|_{\max}$                                       & 10\,000--20\,000
+		                         & Límite de columnas                                                               \\
+		Suavizado de duales      & $\beta$                                                 & 0.3--0.7
+		                         & Peso del dual actual vs.\ histórico                                              \\
+		Peso dual/costo depósito & $\eta$                                                  & 0.3--0.7
+		                         & Balance entre señal dual y costo fijo en Op.~B                                   \\
+		Peso repair cliente      & $\alpha_{\mathrm{rep}}$                                 & 0.7
+		                         & Peso del dual de cliente en el bonus de inserción                                \\
+		Peso repair depósito     & $\beta_{\mathrm{rep}}$                                  & 0.3
+		                         & Peso del dual de depósito en el bonus de inserción                               \\
+		Escala repair dual       & $\lambda$                                               & 0.1--0.7
+		                         & Intensidad del bonus dual en greedy/regret repair                                \\
+		Umbral de señal depósito & $\tau_{\mu}$                                            & 10\%--30\%
+		                         & Porcentaje mínimo de duales no nulos para activar Op.~B                          \\
+		Umbral de magnitud dual  & $\epsilon_{\mu}$                                        & $10^{-6}$ -- 1.0
+		                         & Magnitud mínima de $|\mu_{\min}|$ para activar Op.~B                             \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+
+% ══════════════════════════════════════════════════════════════
+\section{Cronograma de Implementación}
+\label{sec:timeline}
+% ══════════════════════════════════════════════════════════════
+
+\begin{table}[h]
+	\centering
+	\caption{Hitos de implementación por orden incremental}
+	\label{tab:timeline}
+	\small
+	\begin{tabular}{@{}clll@{}}
+		\toprule
+		\textbf{Paso}            & \textbf{Componente}                          & \textbf{Test de validación}
+		                         & \textbf{Ablación}                                                                                                 \\
+		\midrule
+		1                        & Pool $+$ hash de rutas                       & Verificar no-duplicados; VAL:OK
+		en columnas              & ---                                                                                                               \\
+		2                        & Integración HiGHS; master como post-proceso  & Solución
+		factible del MIP; VAL:OK & A1                                                                                                                \\
+		3                        & Invocación iterativa del master              & Convergencia no degradada                                  & A2    \\
+		4                        & Reinyección $+$ reheat                       & TTT y W/T/L no degradados                                  & A2R   \\
+		5                        & DualGuidedCustomerRemoval                    & Señal útil frente a operadores base                        & A3C   \\
+		6                        & DualGuidedDepotClosing (Op.~B)               & Activación solo en estancamiento                           & A3D   \\
+		7                        & Combinación dual cliente--depósito           & Interacción entre ambos mecanismos                         & A3CD  \\
+		8                        & Poda por $\overline{c}_r$ corregido          & Pool estable bajo $|\Omega|_{\max}$                        & ---   \\
+		9                        & Warm start $+$ modelo incremental            & Reducción de $T_{\text{MIP}}$ medible                      & ---   \\
+		10                       & Instrumentación dual y utilidad por operador & Figuras duales y análisis causal exploratorio              & ---   \\
+		11                       & Activación condicional del dual de depósitos & Validar A3D* frente a A3D en instancias medianas y grandes & A3D*  \\
+		12                       & Repair dual guiado por $\pi_j$ y $\mu_i$     & Medir cambios de inserción y rutas con RC negativo         & A2-DR \\
+		\bottomrule
+	\end{tabular}
+\end{table}
+
+
+% ══════════════════════════════════════════════════════════════
+% REFERENCIAS
+% ══════════════════════════════════════════════════════════════
+\begin{thebibliography}{99}
+	\small
+
+	\bibitem{subramanian2013}
+	A.~Subramanian, E.~Uchoa, and L.~S.~Ochi,
+	``A hybrid algorithm for a class of vehicle routing problems,''
+	\textit{Computers \& Operations Research}, vol.~40, no.~10,
+	pp.~2519--2531, 2013.
+
+	\bibitem{cavaliere2022}
+	D.~Cavaliere, A.~Bendotti, and M.~Fischetti,
+	``An integrated local-search/set-partitioning refinement
+	heuristic for the CVRP,''
+	\textit{Mathematical Programming Computation}, vol.~14,
+	pp.~535--565, 2022.
+
+	\bibitem{cavagnini2025}
+	R.~Cavagnini, A.~Santini, and M.~Schneider,
+	``Recent developments in location routing problems,''
+	\textit{European Journal of Operational Research}, 2025.
+
+	\bibitem{ponboon2016}
+	S.~Ponboon, A.~Qureshi, and C.~Tant\-au,
+	``An exact method for the LRP with time windows based on set
+	partitioning,'' 2016.
+
+	\bibitem{prins2007}
+	C.~Prins, C.~Prodhon, P.~Soriano, A.~Ruiz, and
+	R.~Wolfler-Calvo,
+	``Solving the CLRP by a cooperative Lagrangean
+	relaxation--granular tabu search heuristic,''
+	\textit{Transportation Science}, vol.~41, no.~4,
+	pp.~470--483, 2007.
+
+	\bibitem{hemmelmayr2012}
+	V.~C.~Hemmelmayr, J.-F.~Cordeau, and T.~G.~Crainic,
+	``An adaptive large neighborhood search heuristic for
+	two-echelon vehicle routing problems,''
+	\textit{Computers \& Operations Research}, vol.~39, no.~12,
+	pp.~3215--3228, 2012.
+
+	\bibitem{toffolo2019}
+	T.~Toffolo, T.~Vidal, and T.~Wauters,
+	``Heuristics for vehicle routing problems: sequence or set
+	optimization?,''
+	\textit{Computers \& Operations Research}, vol.~105,
+	pp.~118--131, 2019.
+
+	\bibitem{vidal2019}
+	T.~Vidal, T.~G.~Crainic, M.~Gendreau, and C.~Prins,
+	``Heuristics for multi-attribute vehicle routing problems,''
+	\textit{European Journal of Operational Research}, vol.~231,
+	no.~3, pp.~555--569, 2013.
+
+	\bibitem{ropke2006}
+	S.~Ropke and D.~Pisinger,
+	``An adaptive large neighborhood search heuristic for the
+	pickup and delivery problem with time windows,''
+	\textit{Transportation Science}, vol.~40, no.~4,
+	pp.~455--472, 2006.
+
+	\bibitem{balinski1964}
+	M.~Balinski and R.~Quandt,
+	``On an integer program for a delivery problem,''
+	\textit{Operations Research}, vol.~12, no.~2, pp.~300--304, 1964.
+
+	\bibitem{hooker1995}
+	J.~N.~Hooker,
+	``Testing heuristics: we have it all wrong,''
+	\textit{Journal of Heuristics}, vol.~1, no.~1, pp.~33--42, 1995.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,31 @@
+# Publication style for ALNS-SPL ablation paper
+# Column width: 88 mm ≈ 3.46 in   Full width: 180 mm ≈ 7.09 in
+
+font.family:        serif
+font.size:          8
+axes.titlesize:     10
+axes.labelsize:     8
+xtick.labelsize:    7
+ytick.labelsize:    7
+legend.fontsize:    7
+legend.title_fontsize: 7
+figure.titlesize:   10
+
+lines.linewidth:    1.5
+lines.markersize:   4
+patch.linewidth:    0.5
+
+
+figure.figsize:     3.46, 2.60
+figure.dpi:         150
+savefig.dpi:        300
+savefig.bbox:       tight
+savefig.pad_inches: 0.02
+
+axes.spines.top:    False
+axes.spines.right:  False
+axes.grid:          True
+grid.linestyle:     :
+grid.alpha:         0.4
+grid.linewidth:     0.5
+axes.axisbelow:     True

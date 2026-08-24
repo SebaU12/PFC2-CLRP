@@ -1,0 +1,11 @@
+propuesta/
+CLAUDE.md
+.claude/
+build/
+build_apply/
+build_openspec/
+results/
+*.log
+resultados_*.csv
+solucion_final.json
+HiGHS.log

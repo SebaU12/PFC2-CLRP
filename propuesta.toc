@@ -1,0 +1,43 @@
+\babel@toc {spanish}{}\relax 
+\contentsline {section}{\numberline {1}Vacío de Investigación y Contribución}{3}{section.1}%
+\contentsline {subsection}{\numberline {1.1}Estado del Arte y Vacío Identificado}{3}{subsection.1.1}%
+\contentsline {subsection}{\numberline {1.2}Contribución Propuesta}{3}{subsection.1.2}%
+\contentsline {section}{\numberline {2}Formulación del Master Problem SPL}{4}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Notación}{4}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Formulación Matemática (Set Covering con Localización)}{4}{subsection.2.2}%
+\contentsline {subsection}{\numberline {2.3}Costo Reducido Corregido para el LRP}{4}{subsection.2.3}%
+\contentsline {section}{\numberline {3}Arquitectura Algorítmica}{5}{section.3}%
+\contentsline {subsection}{\numberline {3.1}Flujo de Control Principal (Algoritmo~1)}{5}{subsection.3.1}%
+\contentsline {subsection}{\numberline {3.2}Gestión del Pool (Algoritmo~2)}{6}{subsection.3.2}%
+\contentsline {subsection}{\numberline {3.3}Resolución del Master Problem (Algoritmo~3)}{7}{subsection.3.3}%
+\contentsline {subsection}{\numberline {3.4}Operadores Guiados por Duales (Algoritmo~4)}{7}{subsection.3.4}%
+\contentsline {section}{\numberline {4}Justificación Estructural}{9}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Por qué el CLRP requiere esta combinación}{9}{subsection.4.1}%
+\contentsline {paragraph}{(a) El CLRP es un problema de selección de conjuntos con dos capas acopladas.}{9}{section*.2}%
+\contentsline {paragraph}{(b) La decisión de localización es binaria, global y de alto impacto.}{9}{section*.3}%
+\contentsline {paragraph}{(c) El diagnóstico empírico previo señala la carencia.}{10}{section*.4}%
+\contentsline {paragraph}{(d) La relajación LP del Set Covering es apretada.}{10}{section*.5}%
+\contentsline {subsection}{\numberline {4.2}Análisis de Costo Computacional}{10}{subsection.4.2}%
+\contentsline {section}{\numberline {5}Correcciones y Decisiones de Diseño}{10}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Correcciones Incorporadas}{10}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Decisiones de Diseño Fundamentadas}{11}{subsection.5.2}%
+\contentsline {section}{\numberline {6}Protocolo Experimental}{11}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Entorno y Reproducibilidad}{11}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Ablación en Cascada}{11}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Banco de Pruebas}{12}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Métricas}{12}{subsection.6.4}%
+\contentsline {subsection}{\numberline {6.5}Análisis Estadístico}{13}{subsection.6.5}%
+\contentsline {subsection}{\numberline {6.6}Figuras y Tablas Esperadas}{13}{subsection.6.6}%
+\contentsline {paragraph}{Figuras principales.}{13}{section*.6}%
+\contentsline {paragraph}{Tablas principales.}{14}{section*.7}%
+\contentsline {subsection}{\numberline {6.7}Lectura Esperada de los Resultados Observados}{14}{subsection.6.7}%
+\contentsline {paragraph}{A1 como control conceptual.}{14}{section*.8}%
+\contentsline {paragraph}{A2 como variante principal actual.}{14}{section*.9}%
+\contentsline {paragraph}{A2R como evidencia negativa útil.}{14}{section*.10}%
+\contentsline {paragraph}{Destroy dual: utilidad marginal, no dominante.}{14}{section*.11}%
+\contentsline {paragraph}{Repair dual como línea más prometedora.}{14}{section*.12}%
+\contentsline {paragraph}{Lección estructural del ciclo bidireccional.}{14}{section*.13}%
+\contentsline {paragraph}{Resultado metodológico transversal.}{15}{section*.14}%
+\contentsline {section}{\numberline {7}Riesgos y Mitigaciones}{15}{section.7}%
+\contentsline {section}{\numberline {8}Parámetros del Framework}{15}{section.8}%
+\contentsline {section}{\numberline {9}Cronograma de Implementación}{16}{section.9}%

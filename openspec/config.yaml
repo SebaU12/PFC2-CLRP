@@ -1,0 +1,64 @@
+schema: spec-driven
+
+context: |
+  Project: C++17 research codebase for the Location-Routing Problem (LRP).
+  Purpose: compare and validate metaheuristics for LRP, currently ALNS and MA|PM, with brute force used for small-instance validation.
+
+  Build:
+  - cmake -B build -S . && cmake --build build
+
+  Main executables:
+  - ./build/lrp_solve <instancia.dat>
+  - ./build/run_benchmark <dir_instancias> <bks.csv> [modo]
+  - ./build/run_validation <instancia1.dat> <instancia2.dat> ...
+  - ./build/export_plot_data <instancia1.dat> [instancia2.dat] ...
+
+  Architecture:
+  - lrp_core: parser, distancia, estado, solucion_inicial, export_json, validador
+  - alns_lib: ALNS metaheuristic over EstadoLRP with destroy/repair operators
+  - mapm_lib: MA|PM metaheuristic with chromosome encoding and split decoding
+  - brute_force_lib: exact validation baseline for very small instances
+
+  Shared solver contract:
+  - All algorithms integrate through src/algoritmo.h
+  - Every solver implements IAlgoritmo::ejecutar(const EstadoLRP&) and nombre()
+  - Every solver returns ResultadoAlgoritmo with mejor_estado, costo_inicial, costo_final, iteraciones, historial_mejoras, and optional historial_diversidad
+
+  Domain model conventions:
+  - EstadoLRP is the canonical solution boundary for inputs/outputs of algorithms
+  - Clients and depots use 1-based IDs in solution logic
+  - Distance matrix is 0-based internally
+  - EstadoLRP::objective() includes depot opening cost, fixed route cost, travel distance, and penalties for infeasibility
+  - Large costs around 100000 usually indicate penalties from unassigned clients or depot-capacity violations
+
+  Experimentation conventions:
+  - New metaheuristics should normally live under src/<name>/
+  - They may use EstadoLRP directly or an internal representation, but must convert back to EstadoLRP at the boundary
+  - Integration is not complete until the solver is wired into CMakeLists.txt, apps/run_benchmark.cpp, and apps/run_validation.cpp when relevant
+  - Benchmarks and validation are first-class parts of the architecture, not optional extras
+
+rules:
+  proposal:
+    - "Explain why the change matters for LRP experimentation, reproducibility, correctness, or comparability."
+    - "Mention affected architectural layers explicitly when relevant: lrp_core, alns_lib, mapm_lib, brute_force_lib, benchmark, validate."
+    - "Distinguish clearly between exploratory documentation changes and implementation changes."
+    - "For new algorithms, name the capability in kebab-case and state whether it introduces a new solver, modifies experiment workflow, or changes validation behavior."
+
+  design:
+    - "Reference the shared solver contract in src/algoritmo.h and the canonical role of EstadoLRP."
+    - "State whether the design operates directly on EstadoLRP or on a custom encoding with explicit conversion."
+    - "Describe integration points in CMakeLists.txt, apps/run_benchmark.cpp, apps/run_validation.cpp, and any main executable affected."
+    - "Call out correctness risks related to objective penalties, feasibility, depot capacity, and unassigned clients."
+    - "If the change is algorithmic, document exploration vs exploitation strategy and how results will remain comparable to ALNS and MA|PM."
+
+  specs:
+    - "Write requirements in terms of observable solver behavior, experiment workflow behavior, or validation behavior."
+    - "Do not encode line-by-line implementation details; focus on what must hold true for experiments and comparisons."
+    - "When specifying algorithm outputs, preserve compatibility with ResultadoAlgoritmo and EstadoLRP-based validation."
+    - "When modifying behavior, note whether the change affects benchmarking, validation, JSON export, or only internal search strategy."
+
+  tasks:
+    - "Break work into small steps that follow repository layering: core model, solver module, build integration, benchmarking, validation, reporting."
+    - "Include explicit verification tasks when a change touches algorithm behavior, objective evaluation, or experiment drivers."
+    - "For new metaheuristics, include tasks for CMake integration, benchmark integration, and validation against small instances."
+    - "Prefer tasks that produce evidence of correctness or comparability, not only code completion."
