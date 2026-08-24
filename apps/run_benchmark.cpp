@@ -166,20 +166,10 @@ std::optional<double> first_time_to_target(const ExperimentRecord &r, double tar
   if (r.costo_inicial <= target_cost + 1e-9) {
     return 0.0;
   }
-  std::vector<const TraceEvent *> eventos;
-  eventos.reserve(r.eventos.size());
-  for (const auto &ev : r.eventos) {
-    eventos.push_back(&ev);
-  }
-  std::sort(eventos.begin(), eventos.end(), [](const TraceEvent *a, const TraceEvent *b) {
-    if (std::abs(a->elapsed_sec - b->elapsed_sec) > 1e-9) {
-      return a->elapsed_sec < b->elapsed_sec;
-    }
-    return a->iteration < b->iteration;
-  });
-  for (const auto *ev : eventos) {
-    if (ev->best_cost <= target_cost + 1e-9) {
-      return ev->elapsed_sec;
+  // trace_anytime contiene solo mejoras, ya ordenadas por tiempo
+  for (const auto &[elapsed, best] : r.trace_anytime) {
+    if (best <= target_cost + 1e-9) {
+      return elapsed;
     }
   }
   if (r.costo_final <= target_cost + 1e-9) {
@@ -596,6 +586,12 @@ int main(int argc, char *argv[]) {
   experiments::escribir_metadata_run(artifacts, cli_args, archivos, recipes);
   std::ofstream log(artifacts.logs_dir / "benchmark.log");
 
+  std::ofstream summary_stream(artifacts.summary_csv_path);
+  experiments::escribir_cabecera_registros_csv(summary_stream);
+
+  std::ofstream events_stream(artifacts.events_csv_path);
+  experiments::escribir_cabecera_eventos_csv(events_stream);
+
   std::cout << "BKS cargadas: " << bks_map.size() << " instancias\n";
   std::cout << "Instancias:  " << archivos.size() << "\n";
   if (omitidas_sin_bks > 0) {
@@ -630,7 +626,26 @@ int main(int argc, char *argv[]) {
       try {
         ExperimentRecord r =
             experiments::ejecutar_receta_en_instancia(archivos[i], bks_map, recipe, artifacts);
-        resultados.push_back(r);
+        experiments::escribir_registro_csv(summary_stream, r);
+        experiments::escribir_eventos_record_csv(events_stream, r);
+        {
+          double prev_best = r.costo_inicial;
+          for (const auto &ev : r.eventos) {
+            if (ev.best_cost < prev_best - 1e-9) {
+              r.trace_anytime.push_back({ev.elapsed_sec, ev.best_cost});
+              prev_best = ev.best_cost;
+            }
+          }
+        }
+        r.eventos.clear();
+        r.eventos.shrink_to_fit();
+        r.master_calls.clear();
+        r.master_calls.shrink_to_fit();
+        r.historial_mejoras.clear();
+        r.historial_mejoras.shrink_to_fit();
+        r.historial_diversidad.clear();
+        r.historial_diversidad.shrink_to_fit();
+        resultados.push_back(std::move(r));
         std::cout << "  - " << std::setw(5) << recipe.etiqueta
                   << " seed=" << std::setw(3) << recipe.seed
                   << " rep=" << std::setw(2) << recipe.replication
@@ -667,8 +682,8 @@ int main(int argc, char *argv[]) {
                                        instance_summary_csv_path);
   exportar_resumen_targets(calcular_resumen_targets(resultados, {0.010, 0.005, 0.001}),
                            anytime_summary_csv_path);
-  experiments::exportar_registros_csv(resultados, artifacts.summary_csv_path.string());
-  experiments::exportar_eventos_csv(resultados, artifacts.events_csv_path.string());
+  summary_stream.flush();
+  events_stream.flush();
   std::cout << "CSV exportado -> " << artifacts.summary_csv_path.string() << "\n";
   std::cout << "Agregados exportados -> " << aggregate_csv_path.string() << "\n";
   std::cout << "Resumen por instancia -> " << instance_summary_csv_path.string() << "\n";

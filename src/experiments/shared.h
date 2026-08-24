@@ -78,6 +78,7 @@ struct ExperimentRecord {
   std::vector<std::pair<int, double>> historial_diversidad;
   std::vector<TraceEvent> eventos;
   std::vector<MasterCallDetail> master_calls;
+  std::vector<std::pair<double, double>> trace_anytime; // (elapsed_sec, best_cost) solo mejoras
   std::string detail_json_relpath;
   std::string solution_json_relpath;
   std::string highs_log_relpath;
@@ -116,6 +117,12 @@ void exportar_registros_csv(const std::vector<ExperimentRecord> &registros,
                             const std::string &ruta);
 void exportar_eventos_csv(const std::vector<ExperimentRecord> &registros,
                           const std::string &ruta);
+
+// Escritura incremental (streaming): escribir cabecera una vez, luego una fila por record
+void escribir_cabecera_registros_csv(std::ostream &f);
+void escribir_registro_csv(std::ostream &f, const ExperimentRecord &r);
+void escribir_cabecera_eventos_csv(std::ostream &f);
+void escribir_eventos_record_csv(std::ostream &f, const ExperimentRecord &r);
 std::string etiqueta_val(const ExperimentRecord &r);
 double metric_or(const ExperimentRecord &r, const std::string &key, double fallback = 0.0);
 std::string label_or(const ExperimentRecord &r, const std::string &key,
