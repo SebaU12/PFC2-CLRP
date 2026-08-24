@@ -10,6 +10,16 @@
 #include <cstdlib>
 #include <fstream>
 
+#ifdef _MSC_VER
+#include <cstring>
+static inline int setenv(const char *name, const char *value, int /*overwrite*/) {
+    return _putenv_s(name, value);
+}
+static inline int unsetenv(const char *name) {
+    return _putenv_s(name, "");
+}
+#endif
+
 namespace experiments {
 
 namespace {

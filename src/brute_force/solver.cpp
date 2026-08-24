@@ -5,6 +5,15 @@
 #include <algorithm>
 #include <vector>
 
+#ifdef _MSC_VER
+#include <intrin.h>
+static inline int __builtin_ctz(unsigned x) {
+    unsigned long index;
+    _BitScanForward(&index, x);
+    return static_cast<int>(index);
+}
+#endif
+
 static constexpr double INF = 1e18;
 
 // ─── Workspace pre-alojado ────────────────────────────────────────────────────
