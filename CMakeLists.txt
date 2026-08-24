@@ -4,7 +4,11 @@ project(alns_lrp CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_compile_options(-O2 -Wall -Wextra)
+if(MSVC)
+    add_compile_options(/O2 /W4)
+else()
+    add_compile_options(-O2 -Wall -Wextra)
+endif()
 
 find_program(HIGHS_EXECUTABLE highs)
 
