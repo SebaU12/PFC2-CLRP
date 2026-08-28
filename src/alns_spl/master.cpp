@@ -54,6 +54,16 @@ MasterSessionCache &master_session_cache() {
   return cache;
 }
 
+void escribir_comando_highs(const std::filesystem::path &dir,
+                            const std::string &filename,
+                            const std::string &command) {
+  std::ofstream out(dir / filename);
+  if (!out.is_open()) {
+    return;
+  }
+  out << command << "\n";
+}
+
 std::string highs_executable(const MasterConfig &cfg) {
   if (!cfg.highs_executable_override.empty()) {
     return cfg.highs_executable_override;
@@ -573,6 +583,7 @@ bool resolver_relajacion_lp_highs(const MasterSnapshot &snapshot, const Matriz &
   cmd << '"' << exe << '"'
       << " --model_file \"" << lp.string() << "\""
       << " --solution_file \"" << sol.string() << "\""
+      << " --log_file \"" << log.string() << "\""
       << " --solver simplex"
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
@@ -583,8 +594,8 @@ bool resolver_relajacion_lp_highs(const MasterSnapshot &snapshot, const Matriz &
     cmd << " --read_basis_file \"" << cache.lp_basis_file.string() << "\"";
     resultado.used_warm_start = true;
   }
-  cmd << " --write_basis_file \"" << cache.lp_basis_file.string() << "\""
-      << " > \"" << log.string() << "\" 2>&1";
+  cmd << " --write_basis_file \"" << cache.lp_basis_file.string() << "\"";
+  escribir_comando_highs(dir, "master_relax.command.txt", cmd.str());
   const auto start = std::chrono::steady_clock::now();
   const int rc = std::system(cmd.str().c_str());
   resultado.lp_solve_time_sec =
@@ -859,6 +870,7 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
   cmd << '"' << exe << '"'
       << " --model_file \"" << lp.string() << "\""
       << " --solution_file \"" << sol.string() << "\""
+      << " --log_file \"" << log.string() << "\""
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
       << " --parallel off";
@@ -871,7 +883,7 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
     cmd << " --read_solution_file \"" << cache.mip_warm_start_file.string() << "\"";
     resultado.used_warm_start = true;
   }
-  cmd << " > \"" << log.string() << "\" 2>&1";
+  escribir_comando_highs(dir, "master.command.txt", cmd.str());
   const auto start = std::chrono::steady_clock::now();
   const int rc = std::system(cmd.str().c_str());
   resultado.mip_solve_time_sec =
