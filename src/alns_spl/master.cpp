@@ -576,7 +576,6 @@ bool resolver_relajacion_lp_highs(const MasterSnapshot &snapshot, const Matriz &
       << " --solver simplex"
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
-      << " --threads " << cfg.highs_threads
       << " --parallel off";
   auto &cache = master_session_cache();
   if (resultado.used_incremental_snapshot && resultado.reused_columns == snapshot.columnas.size() &&
@@ -862,7 +861,6 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
       << " --solution_file \"" << sol.string() << "\""
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
-      << " --threads " << cfg.highs_threads
       << " --parallel off";
   auto &cache = master_session_cache();
   if (cache.valid && !cache.selected_keys.empty()) {
@@ -891,11 +889,18 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
     return resultado;
   }
 
+  const HighsRunMetrics metrics = parsear_metricas_highs(log);
+  const double mip_solve_time_sec = resultado.mip_solve_time_sec;
+  const double mip_model_write_time_sec = resultado.mip_model_write_time_sec;
+  const double mip_warm_start_write_time_sec = resultado.mip_warm_start_write_time_sec;
+  const bool used_warm_start = resultado.used_warm_start;
   resultado = decodificar_seleccion_master(snapshot.columnas, selected, mat, inst);
   resultado.backend_name = "highs-cli";
   resultado.used_fallback = false;
-  resultado.used_warm_start = resultado.used_warm_start || (cache.valid && !cache.selected_keys.empty());
-  const HighsRunMetrics metrics = parsear_metricas_highs(log);
+  resultado.used_warm_start = used_warm_start || (cache.valid && !cache.selected_keys.empty());
+  resultado.mip_solve_time_sec = mip_solve_time_sec;
+  resultado.mip_model_write_time_sec = mip_model_write_time_sec;
+  resultado.mip_warm_start_write_time_sec = mip_warm_start_write_time_sec;
   resultado.mip_lp_iterations = metrics.mip_lp_iterations;
   resultado.mip_status = metrics.status;
   resultado.termination_reason = metrics.termination_reason;

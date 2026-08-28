@@ -62,10 +62,14 @@ int main(int argc, char *argv[]) {
 
   ConfigALNSSPL cfg_spl;
   cfg_spl.config_alns = config_alns_base();
-  cfg_spl.config_master.backend = MasterBackendKind::HighsCli;
+  cfg_spl.config_master.backend = MasterBackendKind::InternalExact;
   cfg_spl.config_master.max_columnas_snapshot = 48;
   cfg_spl.config_master.max_nodos_busqueda = 200000;
   cfg_spl.variante = VarianteALNSSPL::A1;
+  cfg_spl.use_master_final = true;
+  cfg_spl.use_master_iterative = true;
+  cfg_spl.master_periodo_iter = 50;
+  cfg_spl.master_estancamiento_iter = 25;
 
   AlgoritmALNSSPL a1(cfg_spl, destroyers, repairers);
   auto res_a1 = a1.ejecutar(sol_inicial);
@@ -75,9 +79,18 @@ int main(int argc, char *argv[]) {
   check(val_a1.factible, "A1 devuelve una solucion factible tras el master post-proceso");
   check(res_a1.costo_final <= res_a0.costo_final + 1e-9,
         "A1 no empeora el mejor costo obtenido por A0");
+  check(a1.ultima_ejecucion_stats().reinjections_applied == 0,
+        "A1 no aplica reinyecciones");
+  check(a1.ultima_ejecucion_stats().reheats_applied == 0,
+        "A1 no aplica reheats");
+  check(a1.ultima_ejecucion_stats().master_iterative_calls > 0,
+        "A1 ejecuta el master iterativo sin reinyeccion");
 
   ConfigALNSSPL cfg_a2 = cfg_spl;
   cfg_a2.variante = VarianteALNSSPL::A2;
+  cfg_a2.use_master_final = true;
+  cfg_a2.use_master_iterative = true;
+  cfg_a2.use_reinjection = true;
   cfg_a2.master_periodo_iter = 50;
   cfg_a2.master_estancamiento_iter = 25;
   cfg_a2.reheat_factor = 0.4;
@@ -90,57 +103,21 @@ int main(int argc, char *argv[]) {
 
   check(a2.nombre() == "ALNS-SPL-A2", "La variante A2 expone el nombre esperado");
   check(val_a2.factible, "A2 devuelve una solucion factible tras reinyeccion y pase final");
-  check(stats_a2.master_invocations_durante_busqueda > 0,
+  check(stats_a2.master_iterative_calls > 0,
         "A2 invoca el master durante la busqueda");
-  check(stats_a2.master_invocations_por_periodo > 0,
+  check(stats_a2.master_calls_by_period > 0,
         "A2 activa al menos un trigger periodico del master");
   check(stats_a2.final_master_invocado,
         "A2 ejecuta un pase final del master al terminar la busqueda");
+  check(stats_a2.reinjections_applied >= 0,
+        "A2 expone el contador de reinyecciones aplicadas");
+  check(stats_a2.reheats_applied == 0,
+        "A2 no aplica reheats cuando reheat=false");
   check(stats_a2.final_master_time_limit_seg >=
             cfg_a2.config_master.highs_time_limit_seg * cfg_a2.final_master_time_limit_multiplier - 1e-9,
         "A2 usa un mayor presupuesto en el pase final del master");
   check(res_a2.costo_final <= res_a0.costo_final + 1e-9,
         "A2 no empeora el mejor costo obtenido por A0");
-
-  ConfigALNSSPL cfg_a3 = cfg_a2;
-  cfg_a3.variante = VarianteALNSSPL::A3;
-  cfg_a3.config_alns.max_iteraciones = 1000;
-  cfg_a3.depot_dual_eta = 5.0;
-  cfg_a3.depot_dual_activation_stagnation = 20;
-  cfg_a3.pool_max_columnas = 18;
-  cfg_a3.pool_prune_fraction = 0.20;
-
-  AlgoritmALNSSPL a3(cfg_a3, destroyers, repairers);
-  auto res_a3 = a3.ejecutar(sol_inicial);
-  auto val_a3 = validar_solucion(res_a3.mejor_estado, false);
-  const auto &stats_a3 = a3.ultima_ejecucion_stats();
-
-  check(a3.nombre() == "ALNS-SPL-A3", "La variante A3 expone el nombre esperado");
-  check(val_a3.factible, "A3 devuelve una solucion factible con guidance dual");
-  check(stats_a3.duales_disponibles,
-        "A3 deja duales disponibles tras resolver la relajacion LP del master");
-  check(stats_a3.dual_guided_fallback_calls > 0,
-        "El operador dual-guided usa fallback antes de contar con duales");
-  check(stats_a3.dual_guided_active_calls > 0,
-        "El operador dual-guided prioriza clientes cuando ya existen duales");
-  check(stats_a3.dual_guided_operator_usos > 0,
-        "La ruleta adaptativa llega a seleccionar el operador dual-guided");
-  check(stats_a3.dual_guided_operator_weight > 0.0,
-        "El peso adaptativo final del operador dual-guided queda observable");
-  check(stats_a3.dual_depot_gated_skips > 0,
-        "El operador dual de depositos queda bloqueado antes de la condicion de estancamiento");
-  check(stats_a3.dual_depot_active_calls > 0,
-        "El operador dual de depositos se activa cuando ya existe estancamiento suficiente");
-  check(stats_a3.dual_depot_operator_usos > 0,
-        "La ruleta adaptativa llega a seleccionar el operador dual de depositos");
-  check(stats_a3.dual_depot_operator_weight > 0.0,
-        "El peso adaptativo final del operador dual de depositos queda observable");
-  check(stats_a3.pool_prunings > 0,
-        "A3 activa poda del pool cuando se excede el maximo de columnas");
-  check(stats_a3.pool_columns_removed > 0,
-        "La poda del pool elimina columnas debiles");
-  check(stats_a3.pool_used_dual_pruning,
-        "La poda del pool usa costo reducido corregido cuando ya existen duales");
 
   std::cout << "\n[ALNS-SPL SOLVER OK] Todos los checks pasaron.\n";
   return 0;

@@ -117,36 +117,57 @@ alns_spl::ConfigALNSSPL config_spl_base(alns_spl::VarianteALNSSPL variante) {
 
 static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
   auto cfg = config_spl_base(alns_spl::VarianteALNSSPL::A3);
+  auto a1_base = [&]() {
+    auto out = cfg;
+    out.variante = alns_spl::VarianteALNSSPL::A1;
+    out.use_master_final = true;
+    out.use_master_iterative = true;
+    out.use_reinjection = false;
+    out.use_reheat = false;
+    out.use_dual_customer = false;
+    out.use_dual_depot = false;
+    out.use_dual_composite = false;
+    out.use_reduced_cost_removal = false;
+    out.use_reduced_cost_removal_weighted = false;
+    out.use_dual_repair = false;
+    out.use_reduced_cost_pruning = false;
+    out.use_conditional_dual_depot_activation = false;
+    out.force_gate_open = false;
+    return out;
+  };
   if (label == "A1") {
-    cfg.use_master_final = true;
+    cfg = a1_base();
   } else if (label == "A2") {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A2;
     cfg.use_reinjection = true;
   } else if (label == "A2R") {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A2;
     cfg.use_reinjection = true;
     cfg.use_reheat = true;
   } else if (label == "A3C") {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
     cfg.use_reinjection = true;
     cfg.use_reheat = true;
     cfg.use_dual_customer = true;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D") {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
     cfg.use_reinjection = true;
     cfg.use_reheat = true;
     cfg.use_dual_depot = true;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D*") {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
     cfg.use_reinjection = true;
     cfg.use_reheat = true;
     cfg.use_dual_depot = true;
     cfg.use_conditional_dual_depot_activation = true;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-g50") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -154,6 +175,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_reheat = true;
     cfg.use_dual_depot = true;
     cfg.depot_dual_activation_stagnation = 50;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-dec") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -162,6 +184,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_dual_depot = true;
     cfg.use_conditional_dual_depot_activation = true;
     cfg.depot_dual_activation_stagnation = 100;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-nogate") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -169,6 +192,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_reheat = true;
     cfg.use_dual_depot = true;
     cfg.force_gate_open = true;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-e25") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -178,6 +202,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_conditional_dual_depot_activation = true;
     cfg.depot_dual_activation_stagnation = 100;
     cfg.depot_dual_eta = 0.25;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-e50") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -187,6 +212,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_conditional_dual_depot_activation = true;
     cfg.depot_dual_activation_stagnation = 100;
     cfg.depot_dual_eta = 0.50;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-e75") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -196,6 +222,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_conditional_dual_depot_activation = true;
     cfg.depot_dual_activation_stagnation = 100;
     cfg.depot_dual_eta = 0.75;
+    cfg.require_lp_duals = true;
   } else if (label == "A3D-e100") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -205,6 +232,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_conditional_dual_depot_activation = true;
     cfg.depot_dual_activation_stagnation = 100;
     cfg.depot_dual_eta = 1.00;
+    cfg.require_lp_duals = true;
   } else if (label == "A2+Depot") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -341,7 +369,7 @@ std::vector<ExperimentRecipe> recipes_benchmark() {
          }
          return std::make_unique<AlgoritmALNS>(cfg, destroyers_base(), repairers_base());
        }, "stop=wall_time;time_limit_sec=30"},
-      spl_recipe("a1", "A1", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=0;reinjection=0;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
+      spl_recipe("a1", "A1", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=0;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
       spl_recipe("a2", "A2", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
       spl_recipe("a2r", "A2R", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
       spl_recipe("a3c", "A3C", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=0;reduced_cost_pruning=0"),

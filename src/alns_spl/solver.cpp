@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 namespace alns_spl {
@@ -34,6 +36,37 @@ bool usa_master_final(const ConfigALNSSPL &cfg) {
 
 bool usa_master_durante_busqueda(const ConfigALNSSPL &cfg) {
   return cfg.use_master_iterative;
+}
+
+bool requiere_duales_lp(const ConfigALNSSPL &cfg) {
+  return cfg.use_dual_customer || cfg.use_dual_depot || cfg.use_dual_composite ||
+         cfg.use_dual_repair || cfg.use_reduced_cost_removal ||
+         cfg.use_reduced_cost_removal_weighted || cfg.use_reduced_cost_pruning;
+}
+
+void validar_invariantes_run(const ConfigALNSSPL &cfg, const ALNSSPLRunStats &stats) {
+  if (!cfg.use_master_iterative && stats.master_iterative_calls != 0) {
+    throw std::runtime_error("Invariante violada: master iterativo deshabilitado con llamadas durante la busqueda");
+  }
+  if (!cfg.use_reinjection && stats.reinjections_applied != 0) {
+    throw std::runtime_error("Invariante violada: reinjections_applied debe ser 0 cuando reinjection=false");
+  }
+  if (!cfg.use_reheat && stats.reheats_applied != 0) {
+    throw std::runtime_error("Invariante violada: reheats_applied debe ser 0 cuando reheat=false");
+  }
+  if (stats.reheats_applied > stats.reinjections_applied) {
+    throw std::runtime_error("Invariante violada: reheats_applied no puede exceder reinjections_applied");
+  }
+  if (cfg.variante == VarianteALNSSPL::A0 &&
+      (stats.master_iterative_calls != 0 || stats.master_final_calls != 0)) {
+    throw std::runtime_error("Invariante violada: A0 no debe invocar el master");
+  }
+  if (requiere_duales_lp(cfg) && stats.dual_lp_calls_attempted == 0) {
+    throw std::runtime_error("Invariante violada: variante dual sin intentos LP");
+  }
+  if (requiere_duales_lp(cfg) && stats.dual_lp_calls_succeeded == 0) {
+    throw std::runtime_error("Invariante violada: variante dual sin duales LP validos");
+  }
 }
 
 bool usa_dual_guided_customer(const ConfigALNSSPL &cfg) {
@@ -74,6 +107,7 @@ ConfigALNSSPL with_legacy_variant_flags(ConfigALNSSPL cfg) {
     break;
   case VarianteALNSSPL::A1:
     cfg.use_master_final = true;
+    cfg.use_master_iterative = true;
     break;
   case VarianteALNSSPL::A2:
     cfg.use_master_final = true;
@@ -94,18 +128,15 @@ ConfigALNSSPL with_legacy_variant_flags(ConfigALNSSPL cfg) {
 }
 
 ConfigALNSSPL with_variant_runtime_defaults(ConfigALNSSPL cfg) {
-  const bool iterative_triggers_configured = cfg.master_periodo_iter > 0 || cfg.master_estancamiento_iter > 0;
-  if (cfg.variante == VarianteALNSSPL::A2 && iterative_triggers_configured && !cfg.use_master_iterative) {
-    cfg.use_master_final = true;
-    cfg.use_master_iterative = true;
-    cfg.use_reinjection = true;
-  }
   const bool has_a3_specific_flags = cfg.use_dual_customer || cfg.use_dual_depot ||
-                                     cfg.use_dual_composite || cfg.use_dual_repair ||
-                                     cfg.use_reduced_cost_removal ||
-                                     cfg.use_reduced_cost_removal_weighted ||
+                                      cfg.use_dual_composite || cfg.use_dual_repair ||
+                                      cfg.use_reduced_cost_removal ||
+                                      cfg.use_reduced_cost_removal_weighted ||
                                      cfg.use_reduced_cost_pruning;
-  if (cfg.variante == VarianteALNSSPL::A3 && !has_a3_specific_flags) {
+  const bool any_explicit_master_flags =
+      cfg.use_master_iterative || cfg.use_reinjection || cfg.use_reheat;
+  if (cfg.variante == VarianteALNSSPL::A3 && !has_a3_specific_flags &&
+      !any_explicit_master_flags) {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
     cfg.use_reinjection = true;
@@ -1159,8 +1190,10 @@ private:
 };
 
 struct MasterApplyResult {
+  bool valid_solution_found = false;
   bool mejoro_actual = false;
   bool mejoro_global = false;
+  bool reinjected = false;
   bool duales_actualizados = false;
   bool reheated = false;
   double cost_before_master = 0.0;
@@ -1202,17 +1235,26 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
   aplicado.incumbent_before = mejor_costo;
   aplicado.temperature_before = sa != nullptr ? sa->temperatura() : 0.0;
   MasterConfig cfg_master = cfg.config_master;
-  if (remaining_time_sec <= 0.0) {
-    aplicado.temperature_after = aplicado.temperature_before;
-    aplicado.master_result.master_call_reason = master_call_reason;
-    return aplicado;
-  }
   if (final_pass) {
     cfg_master.highs_time_limit_seg *= cfg.final_master_time_limit_multiplier;
     stats.final_master_invocado = true;
+    stats.master_final_calls += 1;
     stats.final_master_time_limit_seg = cfg_master.highs_time_limit_seg;
   }
-  cfg_master.highs_time_limit_seg = std::min(cfg_master.highs_time_limit_seg, remaining_time_sec);
+  if (remaining_time_sec <= 0.0) {
+    if (final_pass) {
+      remaining_time_sec = cfg_master.highs_time_limit_seg;
+    } else {
+    aplicado.temperature_after = aplicado.temperature_before;
+    aplicado.master_result.master_call_reason = master_call_reason;
+    return aplicado;
+    }
+  }
+  if (final_pass) {
+    cfg_master.highs_time_limit_seg = std::max(cfg_master.highs_time_limit_seg, remaining_time_sec);
+  } else {
+    cfg_master.highs_time_limit_seg = std::min(cfg_master.highs_time_limit_seg, remaining_time_sec);
+  }
 
   const EstadoLRP &estado_protegido = final_pass ? mejor_estado : estado_actual;
   const auto build_start = std::chrono::steady_clock::now();
@@ -1225,6 +1267,14 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
   master.master_call_reason = master_call_reason;
 
   aplicado.master_result = master;
+  if (requiere_duales_lp(cfg)) {
+    stats.dual_lp_calls_attempted += 1;
+    if (master.lp_duals_valid) {
+      stats.dual_lp_calls_succeeded += 1;
+    } else if (master.lp_solve_time_sec <= 0.0) {
+      stats.dual_lp_calls_missing_backend += 1;
+    }
+  }
   if (master.lp_duals_valid && guidance != nullptr) {
     const auto guidance_start = std::chrono::steady_clock::now();
     // Compute stability vs previous call before overwriting guidance
@@ -1287,6 +1337,9 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
     return aplicado;
   }
 
+  aplicado.valid_solution_found = true;
+  stats.master_produced_valid_solution += 1;
+
   stats.total_master_lp_time_sec += master.lp_solve_time_sec;
   stats.total_master_mip_time_sec += master.mip_solve_time_sec;
   stats.time_master_incremental += master.incremental_time_sec;
@@ -1314,21 +1367,25 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
     mejor_costo = costo_master;
     historial.push_back({iteracion, mejor_costo});
     aplicado.mejoro_global = true;
+    stats.master_improved_global += 1;
     stats.best_solution_origin = final_pass ? "master_final" : "master_iter";
   }
   if (!final_pass && costo_master + 1e-9 < costo_actual) {
+    aplicado.mejoro_actual = true;
+    stats.master_improved_current += 1;
+  }
+  if (!final_pass && cfg.use_reinjection && costo_master + 1e-9 < costo_actual) {
     const auto copy_start = std::chrono::steady_clock::now();
     estado_actual = master.estado_decodificado.copy();
     stats.time_state_copy +=
         std::chrono::duration<double>(std::chrono::steady_clock::now() - copy_start).count();
     costo_actual = costo_master;
+    aplicado.reinjected = true;
+    stats.reinjections_applied += 1;
     if (sa != nullptr && cfg.use_reheat) {
       sa->reheatar(cfg.reheat_factor);
       aplicado.reheated = true;
-    }
-    if (cfg.use_reinjection) {
-      stats.reinyecciones += 1;
-      aplicado.mejoro_actual = true;
+      stats.reheats_applied += 1;
     }
   }
   aplicado.incumbent_after = mejor_costo;
@@ -1352,11 +1409,11 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
   std::vector<OperadorFn> repairers_local = repairers;
   std::vector<std::string> destroyer_names_local = {
       "random_removal", "worst_removal", "shaw_removal", "route_removal", "depot_closing"};
-  int idx_dual_guided = -1;
-  int idx_dual_depot = -1;
-  int idx_dual_composite = -1;
-  int idx_reduced_cost = -1;
-  int idx_reduced_cost_weighted = -1;
+  std::optional<int> idx_dual_guided;
+  std::optional<int> idx_dual_depot;
+  std::optional<int> idx_dual_composite;
+  std::optional<int> idx_reduced_cost;
+  std::optional<int> idx_reduced_cost_weighted;
   int no_mejora_pre_iter = 0;
   if (usa_dual_guided_repair(cfg)) {
     if (!repairers_local.empty()) {
@@ -1498,12 +1555,12 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
         relative_improvement_pct(objective_before_destroy, objective_after_repair);
     const bool improved_current_after_repair =
         objective_after_repair < objective_before_destroy - 1e-9;
-    const bool dual_guided_selected = (idx_dual_guided >= 0 && id_d == idx_dual_guided) ||
-                                      (idx_dual_depot >= 0 && id_d == idx_dual_depot) ||
-                                      (idx_dual_composite >= 0 && id_d == idx_dual_composite) ||
-                                      (idx_reduced_cost >= 0 && id_d == idx_reduced_cost) ||
-                                      (idx_reduced_cost_weighted >= 0 &&
-                                       id_d == idx_reduced_cost_weighted);
+    const bool dual_guided_selected =
+        (idx_dual_guided.has_value() && id_d == *idx_dual_guided) ||
+        (idx_dual_depot.has_value() && id_d == *idx_dual_depot) ||
+        (idx_dual_composite.has_value() && id_d == *idx_dual_composite) ||
+        (idx_reduced_cost.has_value() && id_d == *idx_reduced_cost) ||
+        (idx_reduced_cost_weighted.has_value() && id_d == *idx_reduced_cost_weighted);
     double sigma = cfg.config_alns.sigma4;
     bool mejora_global_iter = false;
     bool accepted = false;
@@ -1572,27 +1629,27 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
 
     ruleta_d.registrar(id_d, sigma);
     ruleta_r.registrar(id_r, sigma);
-    if (idx_dual_guided >= 0 && id_d == idx_dual_guided) {
+    if (idx_dual_guided.has_value() && id_d == *idx_dual_guided) {
       stats.dual_guided_operator_usos += 1;
     }
-    if (idx_dual_depot >= 0 && id_d == idx_dual_depot) {
+    if (idx_dual_depot.has_value() && id_d == *idx_dual_depot) {
       stats.dual_depot_operator_usos += 1;
     }
-    if (idx_dual_composite >= 0 && id_d == idx_dual_composite) {
+    if (idx_dual_composite.has_value() && id_d == *idx_dual_composite) {
       stats.composite_operator_usos += 1;
       if (improved_current_after_repair) {
         stats.composite_improving_calls += 1;
         stats.composite_gain_sum += gain_after_repair_pct;
       }
     }
-    if (idx_reduced_cost >= 0 && id_d == idx_reduced_cost) {
+    if (idx_reduced_cost.has_value() && id_d == *idx_reduced_cost) {
       stats.reduced_cost_operator_usos += 1;
       if (improved_current_after_repair) {
         stats.reduced_cost_improving_calls += 1;
         stats.reduced_cost_gain_sum += gain_after_repair_pct;
       }
     }
-    if (idx_reduced_cost_weighted >= 0 && id_d == idx_reduced_cost_weighted) {
+    if (idx_reduced_cost_weighted.has_value() && id_d == *idx_reduced_cost_weighted) {
       stats.reduced_cost_operator_usos += 1;
       if (improved_current_after_repair) {
         stats.reduced_cost_improving_calls += 1;
@@ -1653,9 +1710,8 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       TraceEvent checkpoint = basic_event(iter, elapsed_since(t0), costo_actual, mejor_costo,
                                           "checkpoint", "", "", accepted, sa.temperatura(),
                                           static_cast<int>(pool.size()));
-      checkpoint.master_calls = stats.master_invocations_durante_busqueda +
-                                (stats.final_master_invocado ? 1 : 0);
-      checkpoint.reheats = stats.num_reheats;
+      checkpoint.master_calls = stats.master_iterative_calls + stats.master_final_calls;
+      checkpoint.reheats = stats.reheats_applied;
       checkpoint.accepted_moves = accepted_moves;
       attach_iteration_metrics(checkpoint, dual_guided_selected, objective_before_destroy,
                                objective_after_repair, gain_after_repair_pct);
@@ -1670,12 +1726,12 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       const bool trigger_estancamiento = cfg.master_estancamiento_iter > 0 &&
                                          sin_mejora_global >= cfg.master_estancamiento_iter;
       if (trigger_periodico || trigger_estancamiento) {
-        stats.master_invocations_durante_busqueda += 1;
+        stats.master_iterative_calls += 1;
         if (trigger_periodico) {
-          stats.master_invocations_por_periodo += 1;
+          stats.master_calls_by_period += 1;
         }
         if (trigger_estancamiento) {
-          stats.master_invocations_por_estancamiento += 1;
+          stats.master_calls_by_stagnation += 1;
         }
         ++master_call_id;
         const std::string master_call_reason = trigger_periodico && trigger_estancamiento
@@ -1709,8 +1765,8 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
         lp_event.cost_after_local_search = aplicado.cost_after_local_search;
         lp_event.incumbent_before = aplicado.incumbent_before;
         lp_event.incumbent_after = aplicado.incumbent_after;
-        lp_event.reinjected = aplicado.mejoro_actual;
-        lp_event.accepted_as_current = aplicado.mejoro_actual;
+        lp_event.reinjected = aplicado.reinjected;
+        lp_event.accepted_as_current = aplicado.reinjected;
         lp_event.became_global_best = aplicado.mejoro_global;
         lp_event.delta_master_pct = relative_improvement_pct(aplicado.cost_before_master, aplicado.decoded_cost);
         lp_event.delta_post_ls_pct = relative_improvement_pct(aplicado.cost_before_master, aplicado.cost_after_local_search);
@@ -1789,7 +1845,7 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
                                                   "dual_update", "", "", false,
                                                   sa.temperatura(), static_cast<int>(pool.size())));
         }
-        if (aplicado.mejoro_actual) {
+        if (aplicado.reinjected) {
           resultado.eventos.push_back(basic_event(iter, elapsed_since(t0), costo_actual, mejor_costo,
                                                   "reinjection", "", "", true,
                                                   sa.temperatura(), static_cast<int>(pool.size())));
@@ -1806,7 +1862,6 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
             pending_reheats.push_back({resultado.eventos.size() - 1, iter,
                                        iter + std::max(1, cfg.reheat_evaluation_window),
                                        aplicado.incumbent_before});
-            stats.num_reheats += 1;
           }
         }
         if (aplicado.mejoro_global) {
@@ -1814,7 +1869,7 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
                                                   "new_incumbent", "", "", true,
                                                   sa.temperatura(), static_cast<int>(pool.size())));
         }
-        if (aplicado.mejoro_actual || aplicado.mejoro_global) {
+        if (aplicado.valid_solution_found || aplicado.mejoro_global) {
           {
             const auto pool_insert_start = std::chrono::steady_clock::now();
             const PoolStateMetadata current_meta = make_pool_metadata(next_pool_state_id++, "master_iter_current");
@@ -1875,12 +1930,11 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
     resultado.master_calls.push_back(build_master_call_detail(
         aplicado.master_result, aplicado.snapshot_used, pool, master_call_id,
         cfg.config_alns.max_iteraciones, elapsed_since(t0), true, master_call_reason));
-    const bool master_final_valido = aplicado.master_result.mip_solve_time_sec > 0.0 &&
-                                     !aplicado.master_result.mip_status.empty() &&
-                                     aplicado.decoded_cost > 0.0;
-    if (!master_final_valido) {
-      return resultado;
-    }
+     const bool master_final_valido = aplicado.master_result.solved && aplicado.master_result.decoded_valid;
+     if (!master_final_valido) {
+       validar_invariantes_run(cfg, stats);
+       return resultado;
+     }
     TraceEvent lp_event;
     lp_event.iteration = cfg.config_alns.max_iteraciones;
     lp_event.master_call_id = master_call_id;
@@ -1897,8 +1951,8 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
     lp_event.cost_after_local_search = aplicado.cost_after_local_search;
     lp_event.incumbent_before = aplicado.incumbent_before;
     lp_event.incumbent_after = aplicado.incumbent_after;
-    lp_event.reinjected = aplicado.mejoro_actual;
-    lp_event.accepted_as_current = aplicado.mejoro_actual;
+     lp_event.reinjected = aplicado.reinjected;
+     lp_event.accepted_as_current = aplicado.reinjected;
     lp_event.became_global_best = aplicado.mejoro_global;
     lp_event.delta_master_pct = relative_improvement_pct(aplicado.cost_before_master, aplicado.decoded_cost);
     lp_event.delta_post_ls_pct = relative_improvement_pct(aplicado.cost_before_master, aplicado.cost_after_local_search);
@@ -1968,20 +2022,22 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
     resultado.eventos.push_back(mip_event);
   }
 
-  if (idx_dual_guided >= 0) {
-    stats.dual_guided_operator_weight = ruleta_d.pesos()[idx_dual_guided];
+  if (idx_dual_guided.has_value()) {
+    stats.dual_guided_operator_weight = ruleta_d.pesos()[*idx_dual_guided];
   }
-  if (idx_dual_depot >= 0) {
-    stats.dual_depot_operator_weight = ruleta_d.pesos()[idx_dual_depot];
+  if (idx_dual_depot.has_value()) {
+    stats.dual_depot_operator_weight = ruleta_d.pesos()[*idx_dual_depot];
   }
-  if (idx_dual_composite >= 0) {
-    stats.composite_operator_weight = ruleta_d.pesos()[idx_dual_composite];
+  if (idx_dual_composite.has_value()) {
+    stats.composite_operator_weight = ruleta_d.pesos()[*idx_dual_composite];
   }
-  if (idx_reduced_cost >= 0) {
-    stats.reduced_cost_operator_weight = ruleta_d.pesos()[idx_reduced_cost];
-  } else if (idx_reduced_cost_weighted >= 0) {
-    stats.reduced_cost_operator_weight = ruleta_d.pesos()[idx_reduced_cost_weighted];
+  if (idx_reduced_cost.has_value()) {
+    stats.reduced_cost_operator_weight = ruleta_d.pesos()[*idx_reduced_cost];
+  } else if (idx_reduced_cost_weighted.has_value()) {
+    stats.reduced_cost_operator_weight = ruleta_d.pesos()[*idx_reduced_cost_weighted];
   }
+
+  validar_invariantes_run(cfg, stats);
   if (!ruleta_d.pesos().empty()) {
     if (ruleta_d.pesos().size() > 0) stats.random_removal_weight = ruleta_d.pesos()[0];
     if (ruleta_d.pesos().size() > 1) stats.worst_removal_weight = ruleta_d.pesos()[1];
@@ -2005,6 +2061,12 @@ ResultadoAlgoritmo AlgoritmALNSSPL::ejecutar(const EstadoLRP &sol_inicial) {
   cfg_ = with_legacy_variant_flags(cfg_);
   cfg_ = with_variant_runtime_defaults(cfg_);
 
+  if (cfg_.require_lp_duals &&
+      cfg_.config_master.backend == MasterBackendKind::InternalExact) {
+    throw std::runtime_error(
+        "require_lp_duals=true pero backend=InternalExact; LP duals requieren HiGHS CLI");
+  }
+
   if (cfg_.variante == VarianteALNSSPL::A0) {
     return ejecutar_alns(sol_inicial, destroyers_, repairers_, cfg_.config_alns);
   }
@@ -2022,13 +2084,24 @@ std::string AlgoritmALNSSPL::nombre() const {
 
 EstadisticasAlgoritmo AlgoritmALNSSPL::estadisticas() const {
   EstadisticasAlgoritmo out;
-  out.metricas["master_invocations_durante_busqueda"] = last_run_stats_.master_invocations_durante_busqueda;
-  out.metricas["master_invocations_por_periodo"] = last_run_stats_.master_invocations_por_periodo;
-  out.metricas["master_invocations_por_estancamiento"] = last_run_stats_.master_invocations_por_estancamiento;
+  out.metricas["master_iterative_calls"] = last_run_stats_.master_iterative_calls;
+  out.metricas["master_final_calls"] = last_run_stats_.master_final_calls;
+  out.metricas["master_calls_by_period"] = last_run_stats_.master_calls_by_period;
+  out.metricas["master_calls_by_stagnation"] = last_run_stats_.master_calls_by_stagnation;
+  out.metricas["master_produced_valid_solution"] = last_run_stats_.master_produced_valid_solution;
+  out.metricas["master_improved_current"] = last_run_stats_.master_improved_current;
+  out.metricas["master_improved_global"] = last_run_stats_.master_improved_global;
+  out.metricas["reinjections_applied"] = last_run_stats_.reinjections_applied;
+  out.metricas["reheats_applied"] = last_run_stats_.reheats_applied;
+  out.metricas["dual_lp_calls_attempted"] = last_run_stats_.dual_lp_calls_attempted;
+  out.metricas["dual_lp_calls_succeeded"] = last_run_stats_.dual_lp_calls_succeeded;
+  out.metricas["dual_lp_calls_missing_backend"] = last_run_stats_.dual_lp_calls_missing_backend;
+  out.metricas["master_invocations_durante_busqueda"] = last_run_stats_.master_iterative_calls;
+  out.metricas["master_invocations_por_periodo"] = last_run_stats_.master_calls_by_period;
+  out.metricas["master_invocations_por_estancamiento"] = last_run_stats_.master_calls_by_stagnation;
   out.metricas["master_invocations_total"] =
-      last_run_stats_.master_invocations_durante_busqueda +
-      (last_run_stats_.final_master_invocado ? 1.0 : 0.0);
-  out.metricas["reinyecciones"] = last_run_stats_.reinyecciones;
+      last_run_stats_.master_iterative_calls + last_run_stats_.master_final_calls;
+  out.metricas["reinyecciones"] = last_run_stats_.reinjections_applied;
   out.metricas["final_master_invocado"] = last_run_stats_.final_master_invocado ? 1.0 : 0.0;
   out.metricas["final_master_time_limit_seg"] = last_run_stats_.final_master_time_limit_seg;
   out.metricas["duales_disponibles"] = last_run_stats_.duales_disponibles ? 1.0 : 0.0;
@@ -2128,7 +2201,7 @@ EstadisticasAlgoritmo AlgoritmALNSSPL::estadisticas() const {
   out.metricas["time_master_objective"] = last_run_stats_.time_master_objective;
   out.metricas["time_state_copy"] = last_run_stats_.time_state_copy;
   out.metricas["time_event_logging"] = last_run_stats_.time_event_logging;
-  out.metricas["num_reheats"] = last_run_stats_.num_reheats;
+  out.metricas["num_reheats"] = last_run_stats_.reheats_applied;
   out.metricas["reheats_without_improvement"] = last_run_stats_.reheats_without_improvement;
   out.metricas["reheat_effect_mean_pct"] = last_run_stats_.reheat_effect_mean_pct;
   out.metricas["last_active_column_rate"] = last_run_stats_.last_active_column_rate;

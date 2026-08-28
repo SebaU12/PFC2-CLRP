@@ -52,13 +52,22 @@ struct ConfigALNSSPL {
   double dual_repair_lambda = 0.3;
   std::size_t pool_max_columnas = 0;
   double pool_prune_fraction = 0.20;
+  bool require_lp_duals = false;
 };
 
 struct ALNSSPLRunStats {
-  int master_invocations_durante_busqueda = 0;
-  int master_invocations_por_periodo = 0;
-  int master_invocations_por_estancamiento = 0;
-  int reinyecciones = 0;
+  int master_iterative_calls = 0;
+  int master_calls_by_period = 0;
+  int master_calls_by_stagnation = 0;
+  int master_final_calls = 0;
+  int master_produced_valid_solution = 0;
+  int master_improved_current = 0;
+  int master_improved_global = 0;
+  int reinjections_applied = 0;
+  int reheats_applied = 0;
+  int dual_lp_calls_attempted = 0;
+  int dual_lp_calls_succeeded = 0;
+  int dual_lp_calls_missing_backend = 0;
   bool final_master_invocado = false;
   double final_master_time_limit_seg = 0.0;
   bool duales_disponibles = false;

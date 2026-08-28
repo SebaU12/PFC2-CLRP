@@ -646,20 +646,23 @@ int main(int argc, char *argv[]) {
         r.historial_diversidad.clear();
         r.historial_diversidad.shrink_to_fit();
         resultados.push_back(std::move(r));
+        const ExperimentRecord &printed = resultados.back();
         std::cout << "  - " << std::setw(5) << recipe.etiqueta
                   << " seed=" << std::setw(3) << recipe.seed
                   << " rep=" << std::setw(2) << recipe.replication
-                  << " cost=" << std::setw(8) << static_cast<long long>(r.costo_final)
-                  << " cpu=" << std::fixed << std::setprecision(1) << r.tiempo_seg << 's';
-        if (r.bks > 0) {
-          std::cout << " gap=" << std::setprecision(2) << r.gap_bks << '%';
+                  << " cost=" << std::setw(8) << static_cast<long long>(printed.costo_final)
+                  << " cpu=" << std::fixed << std::setprecision(1) << printed.tiempo_seg << 's';
+        if (printed.bks > 0) {
+          std::cout << " gap=" << std::setprecision(2) << printed.gap_bks << '%';
         }
         if (recipe.familia == "ALNS-SPL") {
-          std::cout << " mast=" << experiments::metric_or(r, "master_invocations_total")
-                    << " reinj=" << experiments::metric_or(r, "reinyecciones")
-                    << " origin=" << experiments::label_or(r, "best_solution_origin", "n/a");
+          std::cout << " mast=" << experiments::metric_or(printed, "master_invocations_total")
+                    << " reinj=" << experiments::metric_or(printed, "reinyecciones")
+                    << " origin=" << experiments::label_or(printed, "best_solution_origin", "n/a");
         }
-        std::cout << (r.val_ok ? " VAL:OK" : " VAL:FAIL" + experiments::etiqueta_val(r)) << "\n";
+        std::cout << (printed.val_ok ? " VAL:OK"
+                                     : " VAL:FAIL" + experiments::etiqueta_val(printed))
+                  << "\n";
         log << "  recipe=" << recipe.etiqueta << " seed=" << recipe.seed
             << " replication=" << recipe.replication << " cost=" << r.costo_final
             << " cpu=" << r.tiempo_seg << " detail=" << r.detail_json_relpath << "\n";
