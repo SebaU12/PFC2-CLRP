@@ -16,6 +16,10 @@
 
 #include "../validador.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace alns_spl {
 
 #ifndef ALNS_SPL_HIGHS_CLI_AVAILABLE
@@ -62,6 +66,56 @@ void escribir_comando_highs(const std::filesystem::path &dir,
     return;
   }
   out << command << "\n";
+}
+
+std::string quote_arg(const std::string &value) {
+  return '"' + value + '"';
+}
+
+int ejecutar_highs(const std::string &command,
+                   const std::filesystem::path &log_path) {
+#ifdef _WIN32
+  SECURITY_ATTRIBUTES sa;
+  sa.nLength = sizeof(sa);
+  sa.lpSecurityDescriptor = nullptr;
+  sa.bInheritHandle = TRUE;
+
+  HANDLE log_handle = CreateFileA(log_path.string().c_str(), GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (log_handle == INVALID_HANDLE_VALUE) {
+    return -1;
+  }
+
+  STARTUPINFOA si;
+  ZeroMemory(&si, sizeof(si));
+  si.cb = sizeof(si);
+  si.dwFlags |= STARTF_USESTDHANDLES;
+  si.hStdOutput = log_handle;
+  si.hStdError = log_handle;
+  si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+  PROCESS_INFORMATION pi;
+  ZeroMemory(&pi, sizeof(pi));
+  std::string mutable_command = command;
+  const BOOL ok = CreateProcessA(nullptr, mutable_command.data(), nullptr, nullptr,
+                                 TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+  if (!ok) {
+    CloseHandle(log_handle);
+    return -1;
+  }
+
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD exit_code = 0;
+  GetExitCodeProcess(pi.hProcess, &exit_code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  CloseHandle(log_handle);
+  return static_cast<int>(exit_code);
+#else
+  std::string shell_command = command + " > " + quote_arg(log_path.string()) + " 2>&1";
+  return std::system(shell_command.c_str());
+#endif
 }
 
 std::string highs_executable(const MasterConfig &cfg) {
@@ -580,10 +634,9 @@ bool resolver_relajacion_lp_highs(const MasterSnapshot &snapshot, const Matriz &
       std::chrono::duration<double>(std::chrono::steady_clock::now() - write_start).count();
 
   std::ostringstream cmd;
-  cmd << '"' << exe << '"'
-      << " --model_file \"" << lp.string() << "\""
-      << " --solution_file \"" << sol.string() << "\""
-      << " --log_file \"" << log.string() << "\""
+  cmd << quote_arg(exe)
+      << " --model_file " << quote_arg(lp.string())
+      << " --solution_file " << quote_arg(sol.string())
       << " --solver simplex"
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
@@ -591,13 +644,13 @@ bool resolver_relajacion_lp_highs(const MasterSnapshot &snapshot, const Matriz &
   auto &cache = master_session_cache();
   if (resultado.used_incremental_snapshot && resultado.reused_columns == snapshot.columnas.size() &&
       !cache.lp_basis_file.empty() && std::filesystem::exists(cache.lp_basis_file)) {
-    cmd << " --read_basis_file \"" << cache.lp_basis_file.string() << "\"";
+    cmd << " --read_basis_file " << quote_arg(cache.lp_basis_file.string());
     resultado.used_warm_start = true;
   }
-  cmd << " --write_basis_file \"" << cache.lp_basis_file.string() << "\"";
+  cmd << " --write_basis_file " << quote_arg(cache.lp_basis_file.string());
   escribir_comando_highs(dir, "master_relax.command.txt", cmd.str());
   const auto start = std::chrono::steady_clock::now();
-  const int rc = std::system(cmd.str().c_str());
+  const int rc = ejecutar_highs(cmd.str(), log);
   resultado.lp_solve_time_sec =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   if (rc != 0) {
@@ -867,10 +920,9 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
       std::chrono::duration<double>(std::chrono::steady_clock::now() - write_start).count();
 
   std::ostringstream cmd;
-  cmd << '"' << exe << '"'
-      << " --model_file \"" << lp.string() << "\""
-      << " --solution_file \"" << sol.string() << "\""
-      << " --log_file \"" << log.string() << "\""
+  cmd << quote_arg(exe)
+      << " --model_file " << quote_arg(lp.string())
+      << " --solution_file " << quote_arg(sol.string())
       << " --time_limit " << cfg.highs_time_limit_seg
       << " --random_seed " << cfg.highs_random_seed
       << " --parallel off";
@@ -880,12 +932,12 @@ MasterSolveResult resolver_master_highs_cli(const MasterSnapshot &snapshot, cons
     escribir_solucion_warm_start_mip(snapshot, inst, cache.mip_warm_start_file);
     resultado.mip_warm_start_write_time_sec +=
         std::chrono::duration<double>(std::chrono::steady_clock::now() - warm_start_write_start).count();
-    cmd << " --read_solution_file \"" << cache.mip_warm_start_file.string() << "\"";
+    cmd << " --read_solution_file " << quote_arg(cache.mip_warm_start_file.string());
     resultado.used_warm_start = true;
   }
   escribir_comando_highs(dir, "master.command.txt", cmd.str());
   const auto start = std::chrono::steady_clock::now();
-  const int rc = std::system(cmd.str().c_str());
+  const int rc = ejecutar_highs(cmd.str(), log);
   resultado.mip_solve_time_sec =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   if (rc != 0) {
