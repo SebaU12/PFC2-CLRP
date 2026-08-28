@@ -1,11 +1,11 @@
 {
     "schema_version": 2,
-    "commit": "92fea10eb62686b17d7760481c65cb8570ab4568",
-    "indexed_at": "2026-08-28T23:15:19Z",
+    "commit": "a093f0580fa2f9d642120453570f929ce5e44c6d",
+    "indexed_at": "2026-08-28T23:18:56Z",
     "project": "home-sebau12-Desktop-Universidad-10mo_ciclo-PFC-Experimento",
-    "nodes": 2069,
-    "edges": 6122,
+    "nodes": 2070,
+    "edges": 6123,
     "original_size": 9699328,
-    "compressed_size": 1551984,
+    "compressed_size": 1550718,
     "compression_level": 3
 }
