@@ -124,9 +124,23 @@ struct TraceEvent {
     double seg_conventional_mean_gain = 0.0;
     // Per-iteration operator effect (new_incumbent / adaptation_block)
     bool dual_guided_selected = false;
+    std::string destroy_operator_selected;
+    std::string destroy_operator_executed;
     double objective_before_destroy = 0.0;
     double objective_after_repair = 0.0;
     double gain_after_repair_pct = 0.0;
+    // Reliability-aware gate signals (A3C-S / A3D-S shadow logging)
+    bool dual_gate_applicable = false;
+    bool dual_gate_passed = false;
+    double dual_gate_density = -1.0;
+    double dual_gate_jaccard = -1.0;
+    double dual_gate_cosine = -1.0;
+    std::string dual_gate_failure_reason;
+    bool context_gate_applicable = false;
+    bool context_gate_passed = false;
+    int iterations_since_best = 0;
+    double seconds_since_best = 0.0;
+    std::string context_gate_failure_reason;
 };
 
 struct DepotDualDetail {

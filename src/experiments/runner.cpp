@@ -239,9 +239,16 @@ void escribir_detalle_run_json(const ExperimentRecord &r, const fs::path &ruta) 
         << ", \"seg_conventional_improvements\": " << ev.seg_conventional_improvements
         << ", \"seg_conventional_mean_gain\": " << json_dbl(ev.seg_conventional_mean_gain)
         << ", \"dual_guided_selected\": " << (ev.dual_guided_selected ? "true" : "false")
+        << ", \"destroy_operator_selected\": " << json_str(ev.destroy_operator_selected)
+        << ", \"destroy_operator_executed\": " << json_str(ev.destroy_operator_executed)
         << ", \"objective_before_destroy\": " << json_dbl(ev.objective_before_destroy)
         << ", \"objective_after_repair\": " << json_dbl(ev.objective_after_repair)
         << ", \"gain_after_repair_pct\": " << json_dbl(ev.gain_after_repair_pct)
+        << ", \"context_gate_applicable\": " << (ev.context_gate_applicable ? "true" : "false")
+        << ", \"context_gate_passed\": " << (ev.context_gate_passed ? "true" : "false")
+        << ", \"iterations_since_best\": " << ev.iterations_since_best
+        << ", \"seconds_since_best\": " << json_dbl(ev.seconds_since_best)
+        << ", \"context_gate_failure_reason\": " << json_str(ev.context_gate_failure_reason)
         << '}';
   }
   if (!r.eventos.empty()) {

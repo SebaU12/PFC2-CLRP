@@ -20,7 +20,7 @@ import pandas as pd
 
 ANALYSIS_FAMILIES = {
     "legacy_ablation": ["A3C", "A3D", "A3CD"],
-    "main_ablation": ["A3C", "A3D-e100", "A3X-RC", "A2-DR-03"],
+    "main_ablation": ["A3C", "A3C-S", "A3D-e100", "A3D-S", "A3D-e100-pilot"],
     "dual_repair": ["A2-DR-01", "A2-DR-03", "A2-DR-05", "A2-DR-07"],
     "reduced_cost_destroy": ["A3C", "A3X-RC", "A3X-RC2"],
     "depot_dual": ["A3D", "A3D*", "A3D-dec", "A3D-e75", "A3D-e100"],

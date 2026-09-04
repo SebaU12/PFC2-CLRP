@@ -63,6 +63,7 @@ struct ConfigALNS {
   ALNSStoppingMode stopping_mode = ALNSStoppingMode::Iterations;
   int max_iteraciones;
   double time_limit_sec = 0.0;
+  int max_iter_sin_mejora = 0; // 0 = deshabilitado; para cuando no hay mejora global en N iteraciones
   std::vector<double> checkpoint_seconds;
   unsigned int semilla;
 };

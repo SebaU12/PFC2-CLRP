@@ -233,10 +233,15 @@ ResultadoAlgoritmo ejecutar_alns(const EstadoLRP &sol_inicial,
   }
 
   int accepted_moves = 0;
+  int iter_sin_mejora = 0;
   std::size_t next_checkpoint = 0;
   for (int iter = 1; iter <= cfg.max_iteraciones; ++iter) {
     const double elapsed_before_iter = elapsed_since(t0);
     if (stop_by_time(cfg, elapsed_before_iter)) {
+      resultado.iteraciones = iter - 1;
+      break;
+    }
+    if (cfg.max_iter_sin_mejora > 0 && iter_sin_mejora >= cfg.max_iter_sin_mejora) {
       resultado.iteraciones = iter - 1;
       break;
     }
@@ -323,6 +328,8 @@ ResultadoAlgoritmo ejecutar_alns(const EstadoLRP &sol_inicial,
 
     // ── Paso 5: enfriar temperatura ──────────────────────────────────────────
     sa.enfriar();
+
+    iter_sin_mejora = (sigma == cfg.sigma1) ? 0 : iter_sin_mejora + 1;
 
     // ── Paso 6: actualizar pesos de la ruleta cada `segmento` iteraciones ────
     if (iter % cfg.segmento == 0) {

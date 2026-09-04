@@ -141,6 +141,7 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg = a1_base();
     cfg.variante = alns_spl::VarianteALNSSPL::A2;
     cfg.use_reinjection = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
   } else if (label == "A2R") {
     cfg = a1_base();
     cfg.variante = alns_spl::VarianteALNSSPL::A2;
@@ -153,6 +154,8 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_reheat = true;
     cfg.use_dual_customer = true;
     cfg.require_lp_duals = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
   } else if (label == "A3D") {
     cfg = a1_base();
     cfg.variante = alns_spl::VarianteALNSSPL::A3;
@@ -233,6 +236,35 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.depot_dual_activation_stagnation = 100;
     cfg.depot_dual_eta = 1.00;
     cfg.require_lp_duals = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
+  } else if (label == "A3D-EMA") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_depot = true;
+    cfg.use_conditional_dual_depot_activation = true;
+    cfg.depot_dual_activation_stagnation = 100;
+    cfg.depot_dual_eta = 1.00;
+    cfg.use_depot_dual_ema_scoring = true;
+    cfg.depot_dual_ema_beta = 0.3;
+    cfg.require_lp_duals = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
+  } else if (label == "A3D-CTX") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_depot = true;
+    cfg.use_conditional_dual_depot_activation = true;
+    cfg.depot_dual_activation_stagnation = 100;
+    cfg.depot_dual_eta = 1.00;
+    cfg.use_depot_dual_context_gate = true;
+    cfg.require_lp_duals = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
   } else if (label == "A2+Depot") {
     cfg.use_master_final = true;
     cfg.use_master_iterative = true;
@@ -342,6 +374,58 @@ static alns_spl::ConfigALNSSPL config_spl_ablation(const std::string &label) {
     cfg.use_dual_customer = true;
     cfg.use_dual_depot = true;
     cfg.use_reduced_cost_pruning = true;
+  } else if (label == "A3C-pilot") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_customer = true;
+    cfg.require_lp_duals = true;
+    cfg.use_shadow_gate_logging = true;
+    cfg.log_iteration_events = true;
+    cfg.stabilized_customer_density_threshold = 0.17;
+    cfg.stabilized_customer_jaccard_threshold = 0.0;
+  } else if (label == "A3D-e100-pilot") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_depot = true;
+    cfg.use_conditional_dual_depot_activation = true;
+    cfg.depot_dual_activation_stagnation = 100;
+    cfg.depot_dual_eta = 1.00;
+    cfg.require_lp_duals = true;
+    cfg.use_shadow_gate_logging = true;
+    cfg.log_iteration_events = true;
+    cfg.stabilized_depot_cosine_threshold = 0.0;
+  } else if (label == "A3C-S") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_customer = true;
+    cfg.use_stabilized_customer_dual = true;
+    cfg.use_shadow_gate_logging = true;
+    cfg.require_lp_duals = true;
+    cfg.stabilized_customer_density_threshold = 0.89;
+    cfg.stabilized_customer_jaccard_threshold = 0.54;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
+  } else if (label == "A3D-S") {
+    cfg = a1_base();
+    cfg.variante = alns_spl::VarianteALNSSPL::A3;
+    cfg.use_reinjection = true;
+    cfg.use_reheat = true;
+    cfg.use_dual_depot = true;
+    cfg.use_depot_dual_ema_scoring   = true;
+    cfg.use_depot_dual_temporal_gate = true;
+    cfg.use_shadow_gate_logging = true;
+    cfg.use_conditional_dual_depot_activation = true;
+    cfg.depot_dual_activation_stagnation = 100;
+    cfg.depot_dual_eta = 1.00;
+    cfg.require_lp_duals = true;
+    cfg.config_alns.max_iter_sin_mejora = 1000;
+    cfg.log_iteration_events = true;
   }
   return cfg;
 }
@@ -370,9 +454,9 @@ std::vector<ExperimentRecipe> recipes_benchmark() {
          return std::make_unique<AlgoritmALNS>(cfg, destroyers_base(), repairers_base());
        }, "stop=wall_time;time_limit_sec=30"},
       spl_recipe("a1", "A1", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=0;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
-      spl_recipe("a2", "A2", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
+      spl_recipe("a2", "A2", "stop=wall_time;time_limit_sec=90;master_final=1;master_iterative=1;reinjection=1;reheat=0;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
       spl_recipe("a2r", "A2R", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=0;reduced_cost_pruning=0"),
-      spl_recipe("a3c", "A3C", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=0;reduced_cost_pruning=0"),
+      spl_recipe("a3c", "A3C", "stop=wall_time;time_limit_sec=90;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=0;reduced_cost_pruning=0"),
       spl_recipe("a3d", "A3D", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;reduced_cost_pruning=0"),
       spl_recipe("a3dstar", "A3D*", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;reduced_cost_pruning=0"),
       spl_recipe("a3d_gate50", "A3D-g50", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;depot_gate=50;reduced_cost_pruning=0"),
@@ -381,7 +465,7 @@ std::vector<ExperimentRecipe> recipes_benchmark() {
       spl_recipe("a3d_eta25", "A3D-e25", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=0.25;reduced_cost_pruning=0"),
       spl_recipe("a3d_eta50", "A3D-e50", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=0.50;reduced_cost_pruning=0"),
       spl_recipe("a3d_eta75", "A3D-e75", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=0.75;reduced_cost_pruning=0"),
-      spl_recipe("a3d_eta100", "A3D-e100", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;reduced_cost_pruning=0"),
+      spl_recipe("a3d_eta100", "A3D-e100", "stop=wall_time;time_limit_sec=90;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;reduced_cost_pruning=0"),
       spl_recipe("a2_plus_depot", "A2+Depot", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=0;reheat=0;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;reduced_cost_pruning=0"),
       spl_recipe("a3x", "A3X", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=0;dual_composite=1;composite_alpha=0.50;composite_beta=0.30;composite_gamma=0.20;reduced_cost_pruning=0"),
       spl_recipe("a3x_depot", "A3X-Depot", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=0;dual_composite=1;composite_alpha=0.30;composite_beta=0.50;composite_gamma=0.20;reduced_cost_pruning=0"),
@@ -394,6 +478,12 @@ std::vector<ExperimentRecipe> recipes_benchmark() {
       spl_recipe("a2_dr_05", "A2-DR-05", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=0;dual_repair=1;dual_repair_lambda=0.50;reduced_cost_pruning=0"),
       spl_recipe("a2_dr_07", "A2-DR-07", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=0;dual_repair=1;dual_repair_lambda=0.70;reduced_cost_pruning=0"),
       spl_recipe("a3cd", "A3CD", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=1;reduced_cost_pruning=1"),
+      spl_recipe("a3c_pilot", "A3C-pilot", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=0;shadow_gate=1;log_iter=1"),
+      spl_recipe("a3de100_pilot", "A3D-e100-pilot", "stop=wall_time;time_limit_sec=30;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;shadow_gate=1;log_iter=1"),
+      spl_recipe("a3cs", "A3C-S", "stop=wall_time;time_limit_sec=90;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=1;dual_depot=0;stabilized_customer=1;customer_density=0.89;customer_jaccard=0.54"),
+      spl_recipe("a3ds", "A3D-S", "stop=wall_time;time_limit_sec=90;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;stabilized_depot=1;depot_ema_beta=0.30"),
+      spl_recipe("a3d_ema", "A3D-EMA", "stop=wall_time;time_limit_sec=60;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;depot_dual_ema=1;depot_ema_beta=0.30;log_iter=1"),
+      spl_recipe("a3d_ctx", "A3D-CTX", "stop=wall_time;time_limit_sec=60;master_final=1;master_iterative=1;reinjection=1;reheat=1;dual_customer=0;dual_depot=1;conditional_dual_depot=1;depot_gate=100;depot_dual_eta=1.00;depot_dual_ctx=1;log_iter=1"),
       {"mapm", "MA|PM", "MA|PM", [](int n, int m, int seed, double) {
          return std::make_unique<AlgoritmMAPM>(config_por_defecto(n, m, seed));
        }, "config=default"},
@@ -462,11 +552,35 @@ std::vector<ExperimentRecipe> seleccionar_recipes(const std::string &modo) {
   if (modo == "suite" || modo == "all") {
     return all;
   }
+  if (modo == "pilot_shadow") {
+    std::vector<ExperimentRecipe> pilot;
+    for (const auto &r : all) {
+      if (r.modo == "a3c_pilot" || r.modo == "a3de100_pilot") {
+        pilot.push_back(r);
+      }
+    }
+    return pilot;
+  }
+  if (modo == "pilot_shadow_a3d") {
+    std::vector<ExperimentRecipe> pilot;
+    for (const auto &r : all) {
+      if (r.modo == "a3de100_pilot") {
+        pilot.push_back(r);
+      }
+    }
+    return pilot;
+  }
+  if (modo == "focus_dual_s") {
+    return {all[4], all[13], all[27], all[28]};
+  }
+  if (modo == "screening_dual_5") {
+    return {all[0], all[4], all[27], all[13], all[28]};
+  }
   if (modo == "ablation") {
     return {all[0], all[1], all[2], all[3], all[4], all[5], all[8], all[10]};
   }
   if (modo == "main_ablation") {
-    return {all[0], all[1], all[2], all[3], all[4], all[13], all[19], all[22]};
+    return {all[0], all[2], all[4], all[27], all[13], all[28]};
   }
   if (modo == "depotfix") {
     return {all[0], all[2], all[3], all[5], all[6], all[7], all[8], all[9], all[10], all[11]};
@@ -497,6 +611,24 @@ std::vector<ExperimentRecipe> seleccionar_recipes(const std::string &modo) {
   }
   if (modo == "screening") {
     return {all[0], all[1], all[2], all[3], all[8], all[10]};
+  }
+  if (modo == "smoke_metrics_1h") {
+    std::vector<ExperimentRecipe> out;
+    for (const auto &r : all) {
+      if (r.modo == "a3d_eta100" || r.modo == "a3d_ema" || r.modo == "a3d_ctx") {
+        out.push_back(r);
+      }
+    }
+    return out;
+  }
+  if (modo == "screening_ctx_8x5_120s") {
+    std::vector<ExperimentRecipe> out;
+    for (const auto &r : all) {
+      if (r.modo == "a3d_eta100" || r.modo == "a3d_ctx") {
+        out.push_back(r);
+      }
+    }
+    return out;
   }
   if (modo == "ambos") {
     return {all[0], all[26]};

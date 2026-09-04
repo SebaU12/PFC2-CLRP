@@ -85,6 +85,14 @@ ANALYSIS_FAMILIES = {
             ("A2", "A3D-e100"),
         ],
     },
+    "smoke_metrics_1h": {
+        "variants": ["A3D-e100", "A3D-EMA", "A3D-CTX"],
+        "baseline": "A3D-e100",
+        "incremental_pairs": [
+            ("A3D-e100", "A3D-EMA"),
+            ("A3D-e100", "A3D-CTX"),
+        ],
+    },
 }
 
 DEFAULT_FAMILY = "legacy_ablation"

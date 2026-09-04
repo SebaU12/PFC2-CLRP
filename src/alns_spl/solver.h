@@ -53,6 +53,17 @@ struct ConfigALNSSPL {
   std::size_t pool_max_columnas = 0;
   double pool_prune_fraction = 0.20;
   bool require_lp_duals = false;
+  // A3C-S: reliability-aware customer dual guidance
+  bool use_stabilized_customer_dual            = false;
+  bool use_shadow_gate_logging                 = false;
+  double stabilized_customer_density_threshold = 0.17;
+  double stabilized_customer_jaccard_threshold = 0.0;
+  // A3D depot dual — three independent mechanisms
+  bool use_depot_dual_ema_scoring   = false; // score with EMA-smoothed duals instead of raw |mu|
+  bool use_depot_dual_temporal_gate = false; // gate: cosine(smoothed_t, smoothed_{t-1}) >= threshold
+  bool use_depot_dual_context_gate  = false; // when stagnation gate closed, fallback to depot_closing (not route_removal)
+  double stabilized_depot_cosine_threshold = 0.0;
+  double depot_dual_ema_beta               = 0.3;
 };
 
 struct ALNSSPLRunStats {
@@ -131,6 +142,28 @@ struct ALNSSPLRunStats {
   int reheats_without_improvement = 0;
   double reheat_effect_mean_pct = 0.0;
   std::string best_solution_origin = "initial";
+  // Gate counters for A3C-S
+  int a3cs_gate_evaluated       = 0;
+  int a3cs_gate_passed          = 0;
+  int a3cs_gate_failed_density  = 0;
+  int a3cs_gate_failed_jaccard  = 0;
+  int a3cs_gate_failed_both     = 0;
+  int a3cs_first_call_bypass    = 0;
+  // Gate counters for A3D temporal gate (cosine)
+  int a3ds_gate_evaluated       = 0;
+  int a3ds_gate_passed          = 0;
+  int a3ds_gate_failed_cosine   = 0;
+  int a3ds_first_call_bypass    = 0;
+  // Deferred effect: dual_depot (dd) vs depot_closing control group (dc)
+  // Each event records best_before; at +50 and +200 iter we record best_after.
+  int    dd_deferred_events           = 0;
+  double dd_future_gain_50iter_sum    = 0.0;
+  double dd_future_gain_200iter_sum   = 0.0;
+  double dd_stagnation_at_event_sum   = 0.0;
+  int    dc_deferred_events           = 0;
+  double dc_future_gain_50iter_sum    = 0.0;
+  double dc_future_gain_200iter_sum   = 0.0;
+  double dc_stagnation_at_event_sum   = 0.0;
 };
 
 class AlgoritmALNSSPL : public IAlgoritmo {

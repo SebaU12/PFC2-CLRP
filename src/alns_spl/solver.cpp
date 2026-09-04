@@ -175,13 +175,46 @@ TraceEvent basic_event(int iteration, double elapsed_sec, double current_cost, d
 }
 
 void attach_iteration_metrics(TraceEvent &ev, bool dual_guided_selected,
+                              const std::string &destroy_operator_selected,
+                              const std::string &destroy_operator_executed,
                               double objective_before_destroy,
                               double objective_after_repair,
-                              double gain_after_repair_pct) {
+                              double gain_after_repair_pct,
+                              int iterations_since_best,
+                              double seconds_since_best) {
   ev.dual_guided_selected = dual_guided_selected;
+  ev.destroy_operator_selected = destroy_operator_selected;
+  ev.destroy_operator_executed = destroy_operator_executed;
   ev.objective_before_destroy = objective_before_destroy;
   ev.objective_after_repair = objective_after_repair;
   ev.gain_after_repair_pct = gain_after_repair_pct;
+  ev.iterations_since_best = iterations_since_best;
+  ev.seconds_since_best = seconds_since_best;
+}
+
+struct GateSignals {
+  bool applicable = false;
+  bool passed = false;
+  double density = -1.0;
+  double jaccard = -1.0;
+  double cosine = -1.0;
+  std::string failure_reason;
+};
+
+static void attach_gate_signals(TraceEvent &ev, const GateSignals &gs) {
+  ev.dual_gate_applicable = gs.applicable;
+  ev.dual_gate_passed = gs.passed;
+  ev.dual_gate_density = gs.density;
+  ev.dual_gate_jaccard = gs.jaccard;
+  ev.dual_gate_cosine = gs.cosine;
+  ev.dual_gate_failure_reason = gs.failure_reason;
+}
+
+static void attach_context_gate_signals(TraceEvent &ev, bool applicable, bool passed,
+                                        const std::string &failure_reason) {
+  ev.context_gate_applicable = applicable;
+  ev.context_gate_passed = passed;
+  ev.context_gate_failure_reason = failure_reason;
 }
 
 double elapsed_since(const std::chrono::steady_clock::time_point &t0) {
@@ -250,7 +283,60 @@ struct GuidanceState {
   std::vector<double> prev_depot_duals;
   double last_dual_update_elapsed_sec = -1.0;
   int last_dual_update_iter = -1;
+  // Reliability-aware guidance (A3C-S / A3D-S)
+  std::vector<double> prev_smoothed_customer_duals;
+  std::vector<double> smoothed_depot_duals;
+  std::vector<double> prev_smoothed_depot_duals;
 };
+
+// Gate: density >= threshold AND Jaccard(top-20%) >= threshold on smoothed customer duals.
+// Returns true (pass) and updates stats. First call always bypasses.
+static bool compute_customer_gate(const GuidanceState &g, const ConfigALNSSPL &cfg,
+                                  ALNSSPLRunStats &stats, int n_clients) {
+  ++stats.a3cs_gate_evaluated;
+  if (g.prev_smoothed_customer_duals.empty()) {
+    ++stats.a3cs_first_call_bypass;
+    ++stats.a3cs_gate_passed;
+    return true;
+  }
+  const int lim = std::min(n_clients + 1, static_cast<int>(g.smoothed_customer_duals.size()));
+  int positive = 0;
+  for (int i = 1; i < lim; ++i)
+    if (g.smoothed_customer_duals[i] > 0.0) ++positive;
+  const double density = (n_clients > 0) ? static_cast<double>(positive) / n_clients : 0.0;
+  const int prev_lim = std::min(n_clients + 1, static_cast<int>(g.prev_smoothed_customer_duals.size()));
+  std::vector<double> cur(g.smoothed_customer_duals.begin() + 1, g.smoothed_customer_duals.begin() + lim);
+  std::vector<double> prv(g.prev_smoothed_customer_duals.begin() + 1,
+                          g.prev_smoothed_customer_duals.begin() + prev_lim);
+  if (prv.size() < cur.size()) prv.resize(cur.size(), 0.0);
+  const double jaccard = jaccard_topk(cur, prv, 0.20);
+  const bool density_ok = density >= cfg.stabilized_customer_density_threshold;
+  const bool jaccard_ok = cfg.stabilized_customer_jaccard_threshold <= 0.0 ||
+                          jaccard >= cfg.stabilized_customer_jaccard_threshold;
+  if (density_ok && jaccard_ok) { ++stats.a3cs_gate_passed; return true; }
+  if (!density_ok && !jaccard_ok) ++stats.a3cs_gate_failed_both;
+  else if (!density_ok)           ++stats.a3cs_gate_failed_density;
+  else                            ++stats.a3cs_gate_failed_jaccard;
+  return false;
+}
+
+// Gate: cosine(smoothed_depot_duals_t, smoothed_depot_duals_{t-1}) >= threshold.
+// Returns true (pass) and updates stats. First call always bypasses.
+static bool compute_depot_gate(const GuidanceState &g, const ConfigALNSSPL &cfg,
+                               ALNSSPLRunStats &stats) {
+  ++stats.a3ds_gate_evaluated;
+  if (g.prev_smoothed_depot_duals.empty()) {
+    ++stats.a3ds_first_call_bypass;
+    ++stats.a3ds_gate_passed;
+    return true;
+  }
+  const double cosine = cosine_similarity(g.smoothed_depot_duals, g.prev_smoothed_depot_duals);
+  const bool cosine_ok = cfg.stabilized_depot_cosine_threshold <= 0.0 ||
+                         cosine >= cfg.stabilized_depot_cosine_threshold;
+  if (cosine_ok) { ++stats.a3ds_gate_passed; return true; }
+  ++stats.a3ds_gate_failed_cosine;
+  return false;
+}
 
 // Per-segment operator comparison stats (reset each `segmento` iterations)
 struct SegmentStats {
@@ -1059,11 +1145,24 @@ EstadoLRP dual_guided_depot_closing(EstadoLRP estado, std::mt19937 &rng,
   std::vector<int> candidatos;
   std::vector<double> pesos;
   double total = 0.0;
-  const double mu_range = std::max(signal_strength, 1e-9);
+  double mu_range = std::max(signal_strength, 1e-9);
+  if (cfg.use_depot_dual_ema_scoring && !guidance.smoothed_depot_duals.empty()) {
+    mu_range = 1e-9;
+    for (int dep_id : estado.depositos_abiertos) {
+      if (dep_id < static_cast<int>(guidance.smoothed_depot_duals.size())) {
+        mu_range = std::max(mu_range, guidance.smoothed_depot_duals[dep_id]);
+      }
+    }
+  }
   for (int dep_id : estado.depositos_abiertos) {
     const auto &dep = estado.datos->depositos[dep_id - estado.datos->num_clientes - 1];
     const double mu_i = dep_id < (int)guidance.depot_duals.size() ? guidance.depot_duals[dep_id] : 0.0;
-    const double mu_normalized = std::abs(mu_i) / mu_range;
+    const double smoothed_mu_i = dep_id < (int)guidance.smoothed_depot_duals.size()
+                                     ? guidance.smoothed_depot_duals[dep_id]
+                                     : std::abs(mu_i);
+    const double mu_normalized = cfg.use_depot_dual_ema_scoring
+                                     ? smoothed_mu_i / mu_range
+                                     : std::abs(mu_i) / mu_range;
     const double costo_norm = dep.costo_apertura / max_costo;
     const double eta = std::clamp(cfg.depot_dual_eta, 0.0, 1.0);
     const double score = (eta * mu_normalized + (1.0 - eta) * costo_norm) * ruido(rng);
@@ -1307,6 +1406,7 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
             master.exact_route_reduced_costs[i];
       }
     }
+    guidance->prev_smoothed_customer_duals = guidance->smoothed_customer_duals;
     if (guidance->smoothed_customer_duals.empty()) {
       guidance->smoothed_customer_duals = master.customer_duals;
     } else {
@@ -1318,6 +1418,24 @@ MasterApplyResult aplicar_master(const ConfigALNSSPL &cfg, RoutePool &pool, int 
         guidance->smoothed_customer_duals[i] =
             beta * master.customer_duals[i] +
             (1.0 - beta) * guidance->smoothed_customer_duals[i];
+      }
+    }
+    // EMA on |raw_mu| — only computed when EMA scoring or temporal gate need it
+    if (cfg.use_depot_dual_ema_scoring || cfg.use_depot_dual_temporal_gate) {
+      const double beta_d = std::clamp(cfg.depot_dual_ema_beta, 0.0, 1.0);
+      const auto& raw_mu = master.depot_duals;
+      guidance->prev_smoothed_depot_duals = guidance->smoothed_depot_duals;
+      if (guidance->smoothed_depot_duals.empty()) {
+        guidance->smoothed_depot_duals.resize(raw_mu.size());
+        for (std::size_t j = 0; j < raw_mu.size(); ++j)
+          guidance->smoothed_depot_duals[j] = std::abs(raw_mu[j]);
+      } else {
+        if (guidance->smoothed_depot_duals.size() < raw_mu.size())
+          guidance->smoothed_depot_duals.resize(raw_mu.size(), 0.0);
+        for (std::size_t j = 0; j < raw_mu.size(); ++j)
+          guidance->smoothed_depot_duals[j] =
+              beta_d * std::abs(raw_mu[j]) +
+              (1.0 - beta_d) * guidance->smoothed_depot_duals[j];
       }
     }
     guidance->duales_disponibles = true;
@@ -1430,6 +1548,12 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
   if (usa_dual_guided_customer(cfg)) {
     idx_dual_guided = static_cast<int>(destroyers_local.size());
     destroyers_local.push_back([&](EstadoLRP estado, std::mt19937 &op_rng) {
+      if (cfg.use_stabilized_customer_dual) {
+        const int n_clients = estado.datos ? estado.datos->num_clientes : 0;
+        if (!compute_customer_gate(guidance, cfg, stats, n_clients)) {
+          return random_removal(std::move(estado), op_rng);
+        }
+      }
       return dual_guided_customer_removal(std::move(estado), op_rng, guidance, stats);
     });
     destroyer_names_local.push_back("dual_guided_customer");
@@ -1446,6 +1570,15 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
                                ? cfg.depot_dual_activation_stagnation
                                : std::max(1, cfg.master_estancamiento_iter);
         gate_open = no_mejora_pre_iter >= umbral;
+      }
+      if (!gate_open && cfg.use_depot_dual_context_gate) {
+        ++stats.dual_depot_gated_skips;
+        return depot_closing(std::move(estado), op_rng);
+      }
+      if (cfg.use_depot_dual_temporal_gate) {
+        if (!compute_depot_gate(guidance, cfg, stats)) {
+          return depot_closing(std::move(estado), op_rng);
+        }
       }
       return dual_guided_depot_closing(std::move(estado), op_rng, guidance, cfg, gate_open, stats);
     });
@@ -1539,6 +1672,14 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
                                        ? destroyer_names_local[id_d]
                                        : "destroy_" + std::to_string(id_d);
     const std::string op_repair = repairer_name(id_r);
+    const std::string selected_destroy = op_destroy;
+    std::string executed_destroy = op_destroy;
+    const int iterations_since_best_pre = sin_mejora_global;
+    const double seconds_since_best_pre = 0.0;
+    const bool context_gate_applicable =
+        cfg.use_depot_dual_context_gate && idx_dual_depot.has_value() && id_d == *idx_dual_depot;
+    bool context_gate_passed = true;
+    std::string context_gate_failure_reason;
 
     const double objective_before_destroy = costo_actual;
     const auto destroy_start = std::chrono::steady_clock::now();
@@ -1561,6 +1702,63 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
         (idx_dual_composite.has_value() && id_d == *idx_dual_composite) ||
         (idx_reduced_cost.has_value() && id_d == *idx_reduced_cost) ||
         (idx_reduced_cost_weighted.has_value() && id_d == *idx_reduced_cost_weighted);
+    if (context_gate_applicable) {
+      const int umbral = cfg.depot_dual_activation_stagnation > 0
+                             ? cfg.depot_dual_activation_stagnation
+                             : std::max(1, cfg.master_estancamiento_iter);
+      context_gate_passed = cfg.force_gate_open || iterations_since_best_pre >= umbral;
+      if (!context_gate_passed) {
+        executed_destroy = "depot_closing";
+        context_gate_failure_reason = "NOT_STAGNATED";
+      }
+    }
+
+    // Shadow gate signal computation (A3C-S / A3D-S pilot instrumentation)
+    GateSignals gate_sig;
+    if (cfg.use_shadow_gate_logging && guidance.duales_disponibles) {
+      const bool is_cust = idx_dual_guided.has_value() && id_d == *idx_dual_guided;
+      const bool is_dep  = idx_dual_depot.has_value()  && id_d == *idx_dual_depot;
+      if (is_cust || is_dep) {
+        gate_sig.applicable = true;
+        if (is_cust) {
+          const int n_c = estado_actual.datos->num_clientes;
+          const int lim = std::min(n_c + 1, static_cast<int>(guidance.smoothed_customer_duals.size()));
+          int positive = 0;
+          for (int i = 1; i < lim; ++i)
+            if (guidance.smoothed_customer_duals[i] > 0.0) ++positive;
+          gate_sig.density = (n_c > 0) ? static_cast<double>(positive) / n_c : 0.0;
+          if (!guidance.prev_smoothed_customer_duals.empty()) {
+            const int plim = std::min(n_c + 1, static_cast<int>(guidance.prev_smoothed_customer_duals.size()));
+            std::vector<double> cur(guidance.smoothed_customer_duals.begin() + 1,
+                                    guidance.smoothed_customer_duals.begin() + lim);
+            std::vector<double> prv(guidance.prev_smoothed_customer_duals.begin() + 1,
+                                    guidance.prev_smoothed_customer_duals.begin() + plim);
+            if (prv.size() < cur.size()) prv.resize(cur.size(), 0.0);
+            gate_sig.jaccard = jaccard_topk(cur, prv, 0.20);
+          }
+          const bool d_ok = gate_sig.density >= cfg.stabilized_customer_density_threshold;
+          const bool j_ok = cfg.stabilized_customer_jaccard_threshold <= 0.0 ||
+                            (gate_sig.jaccard >= 0.0 && gate_sig.jaccard >= cfg.stabilized_customer_jaccard_threshold);
+          gate_sig.passed = d_ok && j_ok;
+          if (!gate_sig.passed) {
+            if (!d_ok && !j_ok) gate_sig.failure_reason = "density+jaccard";
+            else if (!d_ok)     gate_sig.failure_reason = "density";
+            else                gate_sig.failure_reason = "jaccard";
+          }
+        } else {
+          if (!guidance.prev_smoothed_depot_duals.empty()) {
+            gate_sig.cosine = cosine_similarity(guidance.smoothed_depot_duals,
+                                                guidance.prev_smoothed_depot_duals);
+            gate_sig.passed = cfg.stabilized_depot_cosine_threshold <= 0.0 ||
+                              gate_sig.cosine >= cfg.stabilized_depot_cosine_threshold;
+            if (!gate_sig.passed) gate_sig.failure_reason = "cosine";
+          } else {
+            gate_sig.passed = true; // first call bypass
+          }
+        }
+      }
+    }
+
     double sigma = cfg.config_alns.sigma4;
     bool mejora_global_iter = false;
     bool accepted = false;
@@ -1577,8 +1775,13 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       TraceEvent ev = basic_event(iter, elapsed_since(t0), costo_actual, mejor_costo,
                                   "new_incumbent", op_destroy, op_repair, true,
                                   sa.temperatura(), static_cast<int>(pool.size()));
-      attach_iteration_metrics(ev, dual_guided_selected, objective_before_destroy,
-                               objective_after_repair, gain_after_repair_pct);
+      attach_iteration_metrics(ev, dual_guided_selected, selected_destroy, executed_destroy,
+                               objective_before_destroy, objective_after_repair,
+                               gain_after_repair_pct, iterations_since_best_pre,
+                               seconds_since_best_pre);
+      attach_gate_signals(ev, gate_sig);
+      attach_context_gate_signals(ev, context_gate_applicable, context_gate_passed,
+                                  context_gate_failure_reason);
       resultado.eventos.push_back(ev);
       {
         const auto pool_insert_start = std::chrono::steady_clock::now();
@@ -1678,8 +1881,13 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       TraceEvent iter_event = basic_event(iter, elapsed_since(t0), costo_actual, mejor_costo,
                                           "iteration", op_destroy, op_repair, accepted,
                                           sa.temperatura(), static_cast<int>(pool.size()));
-      attach_iteration_metrics(iter_event, dual_guided_selected, objective_before_destroy,
-                               objective_after_repair, gain_after_repair_pct);
+      attach_iteration_metrics(iter_event, dual_guided_selected, selected_destroy,
+                               executed_destroy, objective_before_destroy,
+                               objective_after_repair, gain_after_repair_pct,
+                               iterations_since_best_pre, seconds_since_best_pre);
+      attach_gate_signals(iter_event, gate_sig);
+      attach_context_gate_signals(iter_event, context_gate_applicable, context_gate_passed,
+                                  context_gate_failure_reason);
       resultado.eventos.push_back(iter_event);
     }
 
@@ -1691,8 +1899,13 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       TraceEvent ab_event = basic_event(iter, elapsed_since(t0), costo_actual, mejor_costo,
                                         "adaptation_block", op_destroy, op_repair, accepted,
                                         sa.temperatura(), static_cast<int>(pool.size()));
-      attach_iteration_metrics(ab_event, dual_guided_selected, objective_before_destroy,
-                               objective_after_repair, gain_after_repair_pct);
+      attach_iteration_metrics(ab_event, dual_guided_selected, selected_destroy,
+                               executed_destroy, objective_before_destroy,
+                               objective_after_repair, gain_after_repair_pct,
+                               iterations_since_best_pre, seconds_since_best_pre);
+      attach_gate_signals(ab_event, gate_sig);
+      attach_context_gate_signals(ab_event, context_gate_applicable, context_gate_passed,
+                                  context_gate_failure_reason);
       ab_event.seg_dual_guided_calls = seg_stats.dual_guided_calls;
       ab_event.seg_dual_guided_improvements = seg_stats.dual_guided_improvements;
       ab_event.seg_dual_guided_mean_gain = seg_stats.dual_guided_calls > 0
@@ -1713,13 +1926,24 @@ ResultadoAlgoritmo ejecutar_con_reinyeccion(const EstadoLRP &sol_inicial,
       checkpoint.master_calls = stats.master_iterative_calls + stats.master_final_calls;
       checkpoint.reheats = stats.reheats_applied;
       checkpoint.accepted_moves = accepted_moves;
-      attach_iteration_metrics(checkpoint, dual_guided_selected, objective_before_destroy,
-                               objective_after_repair, gain_after_repair_pct);
+      attach_iteration_metrics(checkpoint, dual_guided_selected, selected_destroy,
+                               executed_destroy, objective_before_destroy,
+                               objective_after_repair, gain_after_repair_pct,
+                               iterations_since_best_pre, seconds_since_best_pre);
+      attach_gate_signals(checkpoint, gate_sig);
+      attach_context_gate_signals(checkpoint, context_gate_applicable, context_gate_passed,
+                                  context_gate_failure_reason);
       resultado.eventos.push_back(checkpoint);
       ++next_checkpoint;
     }
 
     sin_mejora_global = mejora_global_iter ? 0 : sin_mejora_global + 1;
+
+    if (cfg.config_alns.max_iter_sin_mejora > 0 &&
+        sin_mejora_global >= cfg.config_alns.max_iter_sin_mejora) {
+      resultado.iteraciones = iter;
+      break;
+    }
 
     if (usa_master_durante_busqueda(cfg)) {
       const bool trigger_periodico = cfg.master_periodo_iter > 0 && iter % cfg.master_periodo_iter == 0;

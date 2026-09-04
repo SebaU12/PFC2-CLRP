@@ -98,7 +98,11 @@ void exportar_eventos_csv(const std::vector<ExperimentRecord> &registros,
        "dual_depot_spearman_prev,dual_depot_cosine_prev,"
        "seg_dual_guided_calls,seg_dual_guided_improvements,seg_dual_guided_mean_gain,"
        "seg_conventional_calls,seg_conventional_improvements,seg_conventional_mean_gain,"
-       "dual_guided_selected,objective_before_destroy,objective_after_repair,gain_after_repair_pct\n";
+       "dual_guided_selected,destroy_operator_selected,destroy_operator_executed,"
+       "objective_before_destroy,objective_after_repair,gain_after_repair_pct,"
+       "dual_gate_applicable,dual_gate_passed,dual_gate_density,dual_gate_jaccard,"
+       "dual_gate_cosine,dual_gate_failure_reason,"
+       "context_gate_applicable,context_gate_passed,iterations_since_best,seconds_since_best,context_gate_failure_reason\n";
   for (const auto &r : registros) {
     for (const auto &ev : r.eventos) {
       f << r.nombre << ',' << r.algoritmo << ',' << r.seed << ',' << r.replication << ','
@@ -139,8 +143,15 @@ void exportar_eventos_csv(const std::vector<ExperimentRecord> &registros,
         << ev.seg_dual_guided_calls << ',' << ev.seg_dual_guided_improvements << ','
         << ev.seg_dual_guided_mean_gain << ',' << ev.seg_conventional_calls << ','
         << ev.seg_conventional_improvements << ',' << ev.seg_conventional_mean_gain << ','
-        << (ev.dual_guided_selected ? 1 : 0) << ',' << ev.objective_before_destroy << ','
-        << ev.objective_after_repair << ',' << ev.gain_after_repair_pct << '\n';
+        << (ev.dual_guided_selected ? 1 : 0) << ',' << ev.destroy_operator_selected << ','
+        << ev.destroy_operator_executed << ',' << ev.objective_before_destroy << ','
+        << ev.objective_after_repair << ',' << ev.gain_after_repair_pct << ','
+        << (ev.dual_gate_applicable ? 1 : 0) << ',' << (ev.dual_gate_passed ? 1 : 0) << ','
+        << ev.dual_gate_density << ',' << ev.dual_gate_jaccard << ','
+        << ev.dual_gate_cosine << ',' << ev.dual_gate_failure_reason << ','
+        << (ev.context_gate_applicable ? 1 : 0) << ',' << (ev.context_gate_passed ? 1 : 0) << ','
+        << ev.iterations_since_best << ',' << ev.seconds_since_best << ','
+        << ev.context_gate_failure_reason << '\n';
     }
   }
 }
@@ -235,7 +246,10 @@ void escribir_cabecera_eventos_csv(std::ostream &f) {
        "dual_depot_spearman_prev,dual_depot_cosine_prev,"
        "seg_dual_guided_calls,seg_dual_guided_improvements,seg_dual_guided_mean_gain,"
        "seg_conventional_calls,seg_conventional_improvements,seg_conventional_mean_gain,"
-       "dual_guided_selected,objective_before_destroy,objective_after_repair,gain_after_repair_pct\n";
+       "dual_guided_selected,destroy_operator_selected,destroy_operator_executed,"
+       "objective_before_destroy,objective_after_repair,gain_after_repair_pct,"
+       "dual_gate_applicable,dual_gate_passed,dual_gate_density,dual_gate_jaccard,dual_gate_cosine,dual_gate_failure_reason,"
+       "context_gate_applicable,context_gate_passed,iterations_since_best,seconds_since_best,context_gate_failure_reason\n";
 }
 
 void escribir_eventos_record_csv(std::ostream &f, const ExperimentRecord &r) {
@@ -278,8 +292,15 @@ void escribir_eventos_record_csv(std::ostream &f, const ExperimentRecord &r) {
       << ev.seg_dual_guided_calls << ',' << ev.seg_dual_guided_improvements << ','
       << ev.seg_dual_guided_mean_gain << ',' << ev.seg_conventional_calls << ','
       << ev.seg_conventional_improvements << ',' << ev.seg_conventional_mean_gain << ','
-      << (ev.dual_guided_selected ? 1 : 0) << ',' << ev.objective_before_destroy << ','
-      << ev.objective_after_repair << ',' << ev.gain_after_repair_pct << '\n';
+      << (ev.dual_guided_selected ? 1 : 0) << ',' << ev.destroy_operator_selected << ','
+      << ev.destroy_operator_executed << ',' << ev.objective_before_destroy << ','
+      << ev.objective_after_repair << ',' << ev.gain_after_repair_pct << ','
+      << (ev.dual_gate_applicable ? 1 : 0) << ',' << (ev.dual_gate_passed ? 1 : 0) << ','
+      << ev.dual_gate_density << ',' << ev.dual_gate_jaccard << ',' << ev.dual_gate_cosine << ','
+      << ev.dual_gate_failure_reason << ','
+      << (ev.context_gate_applicable ? 1 : 0) << ',' << (ev.context_gate_passed ? 1 : 0) << ','
+      << ev.iterations_since_best << ',' << ev.seconds_since_best << ','
+      << ev.context_gate_failure_reason << '\n';
   }
 }
 
